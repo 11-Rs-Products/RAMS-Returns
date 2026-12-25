@@ -1,69 +1,65 @@
-# RAMS-Returns
+# RAMS
 
-## SQLite Database Setup
+**Know the context. Plan the next move. Help get it done.**
 
-This project is set up with an SQLite database configuration supporting both standard library `sqlite3` and optional `SQLAlchemy`.
+RAMS is a planner for students that knows whether you actually have time. It fits study around your
+classes, tells you what to do now, and shows what would slip before you say yes to a hackathon.
 
-### Setup Instructions
+It runs on your own computer. Your data lives in one SQLite file there.
 
-1. **Install Dependencies (Optional)**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-   *(Note: Python includes `sqlite3` in the standard library, so no extra dependencies are strictly required to get started.)*
+## Start
 
-### Running the Streamlit Chatbot
+You need Python 3.9 or newer (3.11+ recommended).
 
-1. **Configure Environment**:
-   Copy `.env.example` to `.env` and add your Gemini API key:
-   ```bash
-   cp .env.example .env
-   # Edit .env and set GEMINI_API_KEY=your_key
-   ```
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+python3 -m streamlit run app.py
+```
 
-2. **Run the App**:
-   ```bash
-   python3 -m streamlit run app.py
-   ```
-   Or specify a port if needed:
-   ```bash
-   python3 -m streamlit run app.py --server.port 8501
-   ```
+Planning, tasks, routine and teams work without any API key. For chat, add a
+[Gemini](https://aistudio.google.com/apikey) or [NVIDIA](https://build.nvidia.com) key to `.env`.
+For hackathon search, add a [Brave Search](https://brave.com/search/api/) key.
 
-3. **Features**:
-   - ChatGPT-like streaming chat interface.
-   - Separate LLM connection via `google-genai` in [`llm_client.py`](file:///Users/reyanshmanta/Code%20and%20all/RAMS-Returns/llm_client.py).
-   - Gemini Flash model selection (default: `gemini-2.5-flash`).
-   - Automatically stores conversation history in SQLite database ([`database.py`](file:///Users/reyanshmanta/Code%20and%20all/RAMS-Returns/database.py) & [`schema.sql`](file:///Users/reyanshmanta/Code%20and%20all/RAMS-Returns/schema.sql)).
-   - **Student Task Manager**:
-     - Natural language task creation, updates, completion, and deletion.
-     - Dedicated `tasks` SQLite table with priority, status, and deadline constraints.
-     - Deadline intelligence: identifies overdue tasks, tasks due today/this week, and remaining study effort.
-     - Interactive Streamlit dashboard with real-time metrics, status filters, manual task editing, and safe deletion.
-   - Long-term memory extraction, cross-session context injection, and audit log.
-   - **Opportunity Discovery**:
-     - Searches hackathons, student competitions, coding competitions, and innovation challenges using the Brave Search API when configured.
-     - Saves source URLs, retrieval times, field-level confidence, and source history in SQLite.
-     - Uses `BRAVE_SEARCH_API_KEY` in `.env` for live discovery. Without it, RAMS reports that search is unavailable rather than fabricating results.
-     - Discovery is restricted to individual Unstop and Devpost hackathon listings; platform filters are available in the Opportunities tab.
-   - **NVIDIA Nemotron** (optional): set `RAMS_LLM_PROVIDER=nvidia`, `NVIDIA_API_KEY`, `NVIDIA_BASE_URL`, and `NVIDIA_MODEL`. The default verified NVIDIA endpoint is `https://integrate.api.nvidia.com/v1` with `nvidia/nemotron-3-nano-30b-a3b`; RAMS uses an OpenAI-compatible chat request and routes returned tool calls through the existing registry.
-   - **OpenShell** (optional): RAMS includes a restricted wrapper in [`openshell_runner.py`](</Users/reyanshmanta/Code%20and%20all/RAMS-Returns/openshell_runner.py>) for an operator-created sandbox. RAMS does not claim to be sandboxed unless launched inside that sandbox. Verify availability with `openshell --version`.
+To look around with sample data first, without touching your own:
 
-### Running the Test Suites
+```bash
+python3 tests/demo_data.py demo.db
+DATABASE_PATH=demo.db python3 -m streamlit run app.py
+```
 
-1. **Student Task Manager Test Suite**:
-   ```bash
-   python3 test_student_tasks.py
-   ```
-2. **Memory Pipeline Test Suite**:
-   ```bash
-   python3 test_memory_extraction.py
-   ```
-3. **Opportunity Discovery Test Suite**:
-   ```bash
-   python3 test_opportunity_service.py
-   ```
-4. **NVIDIA/OpenShell integration tests**:
-   ```bash
-   python3 test_nvidia_integration.py
-   ```
+## What it does
+
+| Page | Use it to |
+|---|---|
+| **Today** | See the one thing to do now, today's schedule and what is due |
+| **Chat** | Add tasks, plan and ask questions in your own words |
+| **Tasks** | Add work with a deadline and a rough number of hours |
+| **Week plan** | Get study sessions fitted around classes, replan after missing some, export to a calendar |
+| **Routine** | Enter classes, sleep, gym and appointments |
+| **Opportunities** | Find hackathons, see how well they match, and check "Do I have time?" |
+| **Team** | Share out work, spot overload, find meeting times |
+| **About me** | See and correct everything RAMS knows about you |
+| **Settings** | Choose the AI, export or erase your data, see what RAMS did |
+
+## What to trust
+
+- Ordinary code makes the schedules, eligibility checks and scores. The AI only chooses which of them to run and explains the result.
+- Chat cannot delete anything or add a batch of tasks by itself. It asks, and you click **Confirm**.
+- A new plan is a proposal until you accept it.
+- When you chat, your message goes to the AI provider you chose. Unless you turn it off in Settings, your
+  tasks, schedule and profile go with it. API keys stay in `.env` and are never saved in the database.
+- Hackathon details are read from web pages and can be wrong. Check dates on the official page.
+
+## Develop
+
+```bash
+pip install -r requirements-dev.txt
+python3 -m pytest
+```
+
+Tests run offline against temporary databases. `RAMS_LIVE_TESTS=1` also tries memory extraction against Gemini.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code fits together, [docs/MVP.md](docs/MVP.md)
+the scope and decisions, and [docs/OPENSHELL.md](docs/OPENSHELL.md) the optional sandbox.

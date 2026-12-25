@@ -1,0 +1,47 @@
+# RAMS MVP plan
+
+**Promise:** the planner that knows whether you actually have time for that hackathon.
+
+## The one workflow that must work
+1. A student adds tasks, classes and commitments, and gets a usable weekly plan.
+2. RAMS finds a hackathon and checks eligibility.
+3. RAMS simulates the workload: does it fit, and which existing tasks would slip?
+4. The student approves. RAMS adds the hackathon's tasks.
+5. The week is replanned, and replanned again when sessions are missed.
+6. Teammates see shared free time, task owners and overload.
+
+## In scope
+| Area | MVP behaviour |
+|---|---|
+| Planner | This week or next week; never in the past; short, split and overdue tasks handled |
+| Replanning | Missed sessions detected, remaining work redistributed, student approves the new plan |
+| Today | One recommended thing to do now, with the reason |
+| Opportunities | Unstop and Devpost discovery, eligibility, ranking, capacity check, pipeline stages |
+| Teams | Members, weekly availability, shared windows, task owners, dependencies, overload |
+| Trust | Confirm button for destructive or bulk actions, action log, no false success messages |
+| Calendar | `.ics` export |
+| Your data | Edit everything RAMS knows, export it all, erase it all |
+
+## Out of scope for now
+Voice, automatic email or WhatsApp sending, live calendar sync, team logins, syllabus import,
+notifications, internships and scholarships.
+
+## Decisions (change these if you disagree)
+- **Platform:** local-first Streamlit app with SQLite, for one student.
+- **Teams:** one student enters teammates' availability. Shared accounts come later.
+- **Scheduling objective:** leave the least priority-weighted work undone; on a tie, earliest deadline first.
+- **Time zone:** `RAMS_TIMEZONE`, otherwise the computer's own time zone.
+- **Hackathon effort:** 20 hours unless the student changes it, always labelled an assumption.
+- **Name:** "RAMS" is not expanded in the product.
+
+## Done when
+- A new student gets a weekly plan within 3 minutes of opening the app.
+- No plan contains an overlap, a session in the past, or work after its deadline (unless already overdue).
+- Every task is either fully scheduled or listed as not fitting.
+- Nothing is deleted from chat without a click on Confirm.
+- The full test suite passes offline: `python3 -m pytest`.
+- 5 to 10 students use it for two weeks, and at least half replan in week two.
+
+## After the MVP
+Google Calendar sync, syllabus and timetable import, learned time estimates, reminders,
+email drafts, then voice.

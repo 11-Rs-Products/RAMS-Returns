@@ -20,3 +20,11 @@ ENV/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Tools
+.pytest_cache/
+.claude/launch.json
+.streamlit/secrets.toml
+rams-export-*.json
+*.egg-info/
+build/

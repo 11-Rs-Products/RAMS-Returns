@@ -1,0 +1,172 @@
+"""Opens every page with no data and with a realistic student, and uses the main controls."""
+import tempfile
+import unittest
+from datetime import timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import testing_env  # noqa: F401
+from demo_data import fill
+from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import ButtonGroup
+
+from rams.ai.runtime import execute_model_tool, list_pending_actions
+from rams.db import get_db, init_db
+from rams.services import memory, opportunities, planning, tasks
+from rams.services.conversations import load_all_conversations
+from rams.services.profile import get_profile
+from rams.services.settings import get_settings, save_settings
+from rams.timeutil import today_local
+
+PAGES = ["today", "chat", "tasks", "week", "routine", "opportunities", "team", "about", "settings"]
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# Streamlit's test harness assumes every button group is multi-select; ours pick one option.
+def _indices(group):
+    chosen = group.value
+    chosen = [] if chosen is None else [chosen] if isinstance(chosen, str) else chosen
+    return [group.options.index(group.format_func(v)) for v in chosen]
+
+
+ButtonGroup.indices = property(_indices)
+
+
+def script(name):
+    return f"from rams.ui import common, {name}\ncommon.show_notices()\n{name}.render()"
+
+
+class PageTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        change = patch("rams.db.DEFAULT_DB_PATH", Path(self.folder.name) / "ui.db")
+        change.start()
+        self.addCleanup(change.stop)
+        init_db()
+
+    def open(self, name):
+        page = AppTest.from_string(script(name), default_timeout=30).run()
+        self.check(page, name)
+        return page
+
+    def check(self, page, name=""):
+        self.assertFalse(page.exception, f"{name}: {[e.value for e in page.exception]}")
+        return page
+
+    def button(self, page, label):
+        return next(b for b in page.button if b.label == label)
+
+    def test_every_page_opens_without_data(self):
+        for name in PAGES:
+            with self.subTest(name):
+                self.open(name)
+
+    def test_every_page_opens_with_data(self):
+        fill()
+        for name in PAGES:
+            with self.subTest(name):
+                self.assertFalse(self.open(name).error)
+
+    def test_app_starts(self):
+        self.check(AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run())
+
+    def test_add_and_finish_a_task(self):
+        page = self.open("tasks")
+        page.text_input[0].input("Essay draft")
+        self.check(self.button(page, "Add").click().run())
+        task = tasks.list_tasks()[0]
+        self.assertEqual((task["title"], task["estimated_minutes"]), ("Essay draft", 60))
+        self.check(page.checkbox[0].check().run())
+        self.assertEqual(tasks.get_task(task["id"])["status"], "completed")
+
+    def test_an_empty_task_name_is_explained(self):
+        page = self.open("tasks")
+        self.check(self.button(page, "Add").click().run())
+        self.assertTrue(page.error)
+
+    def test_plan_is_proposed_then_accepted(self):
+        tasks.create_task("Essay", due_at=(today_local() + timedelta(days=9)).isoformat(), estimated_minutes=60)
+        page = self.open("week")
+        page.button_group[0].set_value("Next week").run()
+        self.check(self.button(page, "Make a plan").click().run())
+        next_week = (today_local() + timedelta(days=7)).isoformat()
+        self.assertEqual(planning.get_plan_covering(next_week)["status"], "draft")
+        self.check(self.button(page, "Use this plan").click().run())
+        self.assertEqual(planning.get_plan_covering(next_week)["status"], "active")
+
+    def test_a_chat_request_waits_for_confirm(self):
+        task = tasks.create_task("Old task")
+        execute_model_tool("delete_student_task", {"task_id": task["id"]})
+        page = self.open("today")
+        self.assertIsNotNone(tasks.get_task(task["id"]))
+        self.check(self.button(page, "Confirm").click().run())
+        self.assertIsNone(tasks.get_task(task["id"]))
+        self.assertFalse(list_pending_actions())
+
+    def test_capacity_check_adds_tasks(self):
+        fill()
+        before = len(tasks.list_tasks(status="all", limit=500))
+        chosen = next(o["id"] for o in opportunities.list_opportunities() if o["title"] == "Health AI Hackathon")
+        # The dialog is opened directly: the harness cannot keep one open between clicks.
+        page = self.check(AppTest.from_string(
+            "from rams.ui.opportunities import _capacity\nfrom rams.services.opportunities import get_opportunity\n"
+            f"_capacity(get_opportunity({chosen}))", default_timeout=30).run())
+        add = next(b for b in page.button if b.label in ("Add these tasks", "Add them anyway"))
+        self.check(add.click().run())
+        self.assertGreater(len(tasks.list_tasks(status="all", limit=500)), before)
+
+    def test_profile_form_saves(self):
+        page = self.open("about")
+        page.text_input[0].input("MSc, 1st year")
+        self.check(self.button(page, "Save").click().run())
+        self.assertEqual(get_profile()["education"], "MSc, 1st year")
+
+    def test_chat_reply_is_shown_and_saved(self):
+        save_settings({"learn_memories": False})
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test"}), \
+                patch("rams.ui.chat.stream_chat_response", side_effect=lambda *a, **k: iter(["Hel", "lo"])):
+            page = self.open("chat")
+            self.check(page.chat_input[0].set_value("Hi").run())
+            self.assertEqual(page.chat_message[-1].markdown[0].value, "Hello")
+        self.assertEqual((load_all_conversations()[0]["title"], load_all_conversations()[0]["message_count"]), ("Hi", 2))
+
+    def test_chat_failure_is_not_saved_as_an_answer(self):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test"}), \
+                patch("rams.ui.chat.stream_chat_response", side_effect=RuntimeError("offline")):
+            page = self.open("chat")
+            self.check(page.chat_input[0].set_value("Hi").run())
+            self.assertIn("offline", page.error[0].value)
+        self.assertEqual(load_all_conversations()[0]["message_count"], 1)
+
+    def test_chat_without_a_key_explains_itself(self):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "", "NVIDIA_API_KEY": ""}):
+            page = self.open("chat")
+        self.assertTrue(page.chat_input[0].disabled)
+        self.assertIn("API key", page.info[0].value)
+
+    def test_settings_are_remembered(self):
+        page = self.open("settings")
+        self.check(page.toggle[0].set_value(False).run())
+        self.assertFalse(get_settings()["use_tools"])
+
+    def test_web_text_cannot_inject_markup(self):
+        opportunities.save_opportunity({
+            "title": "Win ![x](https://evil.example/p.png) <b>now</b>", "opportunity_type": "hackathon",
+            "source_url": "https://evil-demo.devpost.com/", "registration_deadline": (today_local() + timedelta(days=9)).isoformat()})
+        shown = " ".join(m.value for m in self.open("opportunities").markdown)
+        self.assertNotIn("![x](", shown)
+
+    def test_conflict_can_be_settled(self):
+        memory.set_fact("profile", "hometown", "Pune")
+        memory.upsert_memory("profile", "hometown", "Delhi", confidence=0.4)
+        page = self.open("about")
+        self.check(self.button(page, "Delhi").click().run())
+        self.assertEqual(memory.get_memories(search="hometown")[0]["value"], "Delhi")
+        self.assertFalse(memory.pending_conflicts())
+        with get_db() as conn:
+            self.assertGreater(conn.execute("SELECT COUNT(*) FROM memory_history;").fetchone()[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

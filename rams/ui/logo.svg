@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="132" height="32" viewBox="0 0 132 32" role="img" aria-label="RAMS">
+<rect x="1" y="3" width="26" height="26" rx="7" fill="#0F9488"/>
+<path d="M8 11h12M8 16h7M8 21h4" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+<path d="M15.5 21l2.4 2.4 4.6-5.2" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="37" y="24" font-family="Source Sans Pro, Source Sans, system-ui, sans-serif" font-size="23" font-weight="700" letter-spacing=".5" fill="#0F9488">RAMS</text>
+</svg>

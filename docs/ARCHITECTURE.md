@@ -1,0 +1,70 @@
+# How RAMS works
+
+## Layers
+
+```
+app.py                 page list and startup
+rams/ui/               one file per page; shows data and calls services
+rams/ai/               chat, prompts, tools, memory extraction
+rams/services/         all rules and storage; knows nothing about the UI or the AI
+rams/integrations/     optional OpenShell sandbox
+rams/db.py, schema.sql connections, tables, upgrades
+```
+
+Calls go downwards only. A rule that matters (a time clash, a deadline, a score) belongs in `services`,
+where the UI and the chat both get it and tests can reach it.
+
+| Service | Responsibility |
+|---|---|
+| `tasks`, `availability` | Tasks, weekly routine, one-off commitments, input validation |
+| `planning` | Allocates study time, plans, proposals, replanning, "what now", workload simulation |
+| `opportunities` | Search, page reading, date extraction, provenance, duplicates |
+| `eligibility`, `ranking` | Rule-based checks and a 100-point score with reasons |
+| `pipeline` | "Do I have time?", an opportunity's tasks and its stage |
+| `teams` | Members, shared free time, owners, overload |
+| `memory`, `profile` | Facts about the student, with history and conflicts |
+| `conversations`, `settings`, `data_export`, `calendar_export` | Storage and export |
+
+## Rules worth knowing
+
+**Planning.** `_allocate` is a pure function: tasks, blocked time and the current moment go in, sessions come out.
+It is run deadline-first and priority-first, and the result with less priority-weighted unfinished work wins.
+Nothing is planned in the past, over blocked time, or after a deadline unless the task is already overdue.
+Every task that does not fit is reported. The capacity check runs the same allocator with and without the new
+work and compares the two.
+
+**Plans are proposals.** New plans are saved as `draft`. The `active` plan keeps working until the student accepts
+the draft. Sessions moved by hand keep their place when replanning.
+
+**Time.** A date without a time means the end of that day in the student's zone (`RAMS_TIMEZONE`, else the
+computer's). Always use `rams.timeutil`, never `datetime.now(timezone.utc).date()` for "today".
+
+**Overnight routines** such as sleep are stored as two blocks, one on each side of midnight.
+
+**Opportunity dates** carry their source. Dates the student entered are only replaced by an official source.
+Skills never make someone ineligible. Missing facts give "unconfirmed", never a guess.
+
+## What the AI may do
+
+Both providers go through `rams/ai/runtime.py`:
+
+1. Every function in `TOOLS_REGISTRY` is offered to the model, without the parameters in `HIDDEN_PARAMS`.
+2. Tools in `CONFIRM_TOOLS` do nothing when called. They save a pending action, and only a click in the app runs it.
+3. Every call is written to `action_log`.
+4. If the model fails midway or says nothing, `describe_turn` reports what really ran.
+
+Gemini falls back to another model only if nothing has been said or done yet, so an action can never run twice.
+Text from web pages is treated as data. The UI shows it through `escape`, so it cannot add links or images.
+
+To add a tool: write the rule in a service, add a function with type hints and a docstring to `rams/ai/tools.py`,
+register it, and add it to `CONFIRM_TOOLS` if it deletes or bulk-changes anything.
+
+## Database
+
+`schema.sql` is the only definition. To add a table or column, edit it: on the next start RAMS compares it with
+the file on disk and adds what is missing. It never drops or renames, so do that by hand with a backup.
+
+## Tests
+
+`tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_mvp.py` and `test_hardening.py` hold regression tests.

@@ -1,0 +1,16 @@
+[theme]
+primaryColor = "#0F766E"
+baseRadius = "medium"
+headingFontSizes = ["2.1rem", "1.35rem", "1.25rem", "1.15rem", "1.05rem", "1rem"]
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+
+[server]
+# Only this computer can open RAMS. Your schedule and chats are not shared with the network.
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Keeps the menu with the light and dark choice, without developer options.
+toolbarMode = "viewer"
