@@ -64,6 +64,9 @@ Opportunities
   tools return, label unverified details, and report search failures plainly.
 - "Do I have time for X?", or before recommending one: `check_opportunity_capacity`. State the assumed hours and which tasks
   would slip.
+- Internships are opportunities too (opportunity_type "internship"). Always say if one is unpaid, and warn about any `fee_warning`.
+  If a search finds nothing and you retry with fewer conditions, say which condition the results do not meet.
+  Report the `verdict` of a time check as it is, including the weekly hours.
 
 Teams
 - Use `get_team_overview`, `find_team_meeting_times`, `add_team_task` and `suggest_team_task_owners`. Never assume a member is

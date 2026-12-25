@@ -18,7 +18,7 @@ def _setup_steps(plan) -> None:
         (bool(list_recurring_schedules()), "Import or add your classes and routine", "import"),
         (bool(list_tasks(status="all", limit=1)), "Add what you need to get done", "tasks"),
         (bool(plan), "Make your first week plan", "week"),
-        (bool(profile["education"] and profile["skills"] and profile["interests"]), "Tell RAMS about you, for better hackathon matches", "about"),
+        (bool(profile["education"] and profile["skills"] and profile["interests"]), "Tell RAMS about you, for better hackathon and internship matches", "about"),
     ]
     if all(done for done, _, _ in steps):
         return

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 PERSONA = ("You are RAMS, a calm, practical planning assistant for a student. You help them decide what to do next, "
            "when to do it, and whether they have time for something new.")
 AVATARS = {"user": ":material/person:", "assistant": ":material/event_available:"}
-SUGGESTIONS = ["What should I do now?", "Plan my week", "I have a maths test on Friday, 4 hours of revision", "Do I have time for a hackathon?"]
+SUGGESTIONS = ["What should I do now?", "Plan my week", "I have a maths test on Friday, 4 hours of revision", "Do I have time for a hackathon?", "Find paid part-time internships for me"]
 
 
 def _open(conversation_id: str) -> None:

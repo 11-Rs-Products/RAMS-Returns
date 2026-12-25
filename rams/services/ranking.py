@@ -28,6 +28,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from rams.db import get_db
+from rams.services import internships
 from rams.services.opportunities import is_listing
 from rams.services.planning import _open_tasks_and_remaining, get_plan_covering, upcoming_free_minutes
 from rams.services.tasks import analyze_task_deadlines
@@ -333,7 +334,15 @@ def _score_learning_career_value(
 
     # 1. Format / Opportunity Type (practical project-building / research / competition)
     opp_type = (opp.get("opportunity_type") or "").lower()
-    if opp_type in ("hackathon", "student_competition", "coding_competition", "innovation_challenge"):
+    if opp_type == internships.KIND:
+        if opp.get("fee_warning"):
+            return 0.0, "It seems to ask you to pay, which real internships rarely do.", missing
+        points += 5.0
+        evidence.append("Work experience")
+        if opp.get("stipend") not in (None, "Unpaid"):
+            points += 4.0
+            evidence.append(f"Paid ({opp['stipend']})" if "₹" in opp["stipend"] else "Paid")
+    elif opp_type in ("hackathon", "student_competition", "coding_competition", "innovation_challenge"):
         points += 4.0
         evidence.append(f"Hands-on format ({opp_type.replace('_', ' ')})")
     else:
@@ -381,6 +390,7 @@ def current_workload(db_path=None) -> Dict[str, Any]:
         "due_soon": deadlines["overdue_count"] + deadlines["due_today_count"] + deadlines["due_this_week_count"],
         "overloaded": bool(plan and plan.get("overload_warning")),
         "free_hours": None if free is None else free / 60,
+        "week": internships.typical_week(db_path),
     }
 
 
@@ -390,6 +400,10 @@ def _score_workload_compatibility(
     """Dimension 6: room in the student's week for something new."""
     w = workload or current_workload(db_path)
     missing: List[str] = []
+    if opp.get("opportunity_type") == internships.KIND and w.get("week"):
+        fit = internships.weekly_fit(opp, week=w["week"])
+        share = {"fits": 0.95, "tight": 0.55, "does_not_fit": 0.2}[fit["verdict"]]
+        return round(weight * share, 1), fit["message"], missing
     detail = f"{w['open_tasks']} open tasks ({w['hours_left']:.1f}h)"
     if w["free_hours"] is None:
         missing.append("Your weekly routine is not entered, so free time is unknown.")
@@ -438,10 +452,12 @@ def _synthesize_advantages_and_concerns(
     elig_status: str,
     avail_status: str,
     opp: Dict[str, Any],
+    student_skills: str = "",
 ) -> Tuple[List[str], List[str], str]:
     """Derive main advantages, potential concerns, and next recommended action."""
     advantages: List[str] = []
     concerns: List[str] = []
+    internship = opp.get("opportunity_type") == internships.KIND
 
     # Advantages
     if elig_status == ELIGIBLE:
@@ -451,7 +467,7 @@ def _synthesize_advantages_and_concerns(
     if breakdown["skills_match"]["score"] >= 11.0:
         advantages.append("You have or are learning the skills it needs.")
     if breakdown["learning_career_value"]["score"] >= 10.0:
-        advantages.append("High learning and career value (mentorship, recognition, or project experience).")
+        advantages.append("Paid work experience." if internship else "High learning and career value (mentorship, recognition, or project experience).")
     if breakdown["workload_compatibility"]["score"] >= 8.0:
         advantages.append("You have room for it right now.")
 
@@ -464,13 +480,19 @@ def _synthesize_advantages_and_concerns(
     if avail_status == AVAIL_CLOSED:
         concerns.append("Applications have closed for this round.")
     elif avail_status == AVAIL_CLOSING_SOON:
-        concerns.append("Registration is closing soon.")
+        concerns.append("Applications close soon." if internship else "Registration is closing soon.")
 
     if breakdown["workload_compatibility"]["score"] <= 4.0:
-        concerns.append("Your workload is heavy; this could squeeze your other deadlines.")
+        concerns.append(breakdown["workload_compatibility"]["explanation"] if internship and opp.get("commitment")
+                        else "Your workload is heavy; this could squeeze your other deadlines.")
 
     if breakdown["skills_match"]["score"] <= 6.0 and opp.get("required_skills"):
-        concerns.append(f"Requires skills ({opp.get('required_skills')}) not yet listed in profile.")
+        have = _tokenize(student_skills)
+        wanted = [s.strip() for s in re.split(r",\s*(?![^()]*\))", opp["required_skills"]) if s.strip()]  # keeps "Tools (Git, SVN)" whole
+        lacking = [s for s in wanted if not _tokenize(s) & have]
+        if lacking:
+            more = f" and {len(lacking) - 4} more" if len(lacking) > 4 else ""
+            concerns.append(f"Skills it asks for that are not in your profile: {', '.join(lacking[:4])}{more}.")
 
     # Recommended next action
     if elig_status == INELIGIBLE:
@@ -591,7 +613,7 @@ def score_and_explain_opportunity(
     }
 
     advantages, concerns, next_action = _synthesize_advantages_and_concerns(
-        breakdown, elig_status, avail_status, opp
+        breakdown, elig_status, avail_status, opp, profile_attrs["skills"].value if profile_attrs.get("skills") else "",
     )
 
     explanation = {

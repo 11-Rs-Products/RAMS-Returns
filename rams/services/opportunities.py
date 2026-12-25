@@ -20,7 +20,7 @@ from rams.db import get_db
 from rams.services import hackathon_feeds
 from rams.services.tasks import parse_and_validate_iso_date
 
-ALLOWED_TYPES = {"hackathon", "student_competition", "coding_competition", "innovation_challenge"}
+ALLOWED_TYPES = {"internship", "hackathon", "student_competition", "coding_competition", "innovation_challenge"}
 ALLOWED_TRUST = {"official", "secondary", "unverified"}
 ALLOWED_PLATFORMS = {"Unstop", "Devpost"}
 DEVPOST_SERVICE_HOSTS = {"www", "help", "info", "secure", "api", "blog", "status", "support"}
@@ -59,7 +59,7 @@ def platform_for_url(value: Optional[str], require_listing: bool = False) -> Opt
     path_parts = [part for part in parsed.path.lower().split("/") if part]
     in_hackathons = len(path_parts) >= 2 and path_parts[0] == "hackathons" and path_parts[1] != "amp"
     if host in {"unstop.com", "www.unstop.com"}:
-        platform, valid_path = "Unstop", in_hackathons or (len(path_parts) >= 2 and path_parts[0] == "competitions")
+        platform, valid_path = "Unstop", in_hackathons or (len(path_parts) >= 2 and path_parts[0] in {"competitions", "internships"})
     elif host in {"devpost.com", "www.devpost.com"}:
         platform, valid_path = "Devpost", in_hackathons
     elif re.fullmatch(r"[a-z0-9][a-z0-9-]*\.devpost\.com", host) and host.split(".")[0] not in DEVPOST_SERVICE_HOSTS:
@@ -233,7 +233,7 @@ def save_opportunity(data: Dict[str, Any], db_path=None) -> Dict[str, Any]:
     source_summary = _optional_text(item.get("source_summary"))
     provenance = item["field_provenance"]
     for field, val in item.items():
-        if field in {"field_provenance", "source_trust", "source_summary"} or val is None:
+        if field in {"field_provenance", "source_trust", "source_summary", "place"} or val is None:
             continue
         provenance.setdefault(field, {"confidence": trust, "source_url": source_url})
     item["confidence_level"] = _confidence_from_provenance(provenance)
@@ -242,6 +242,7 @@ def save_opportunity(data: Dict[str, Any], db_path=None) -> Dict[str, Any]:
         "title", "normalized_title", "description", "opportunity_type", "platform", "organizer", "source_url", "official_source_url",
         "registration_url", "registration_deadline", "application_deadline", "submission_deadline", "event_start_date", "event_end_date", "results_announcement_date", "location", "is_online", "format",
         "eligibility_information", "eligible_education_levels", "eligible_regions", "required_skills", "team_size_rules", "themes", "participation_cost", "prize_information", "status",
+        "stipend", "work_mode", "commitment", "duration", "weekly_hours", "fee_warning",
         "source_name", "source_retrieved_at", "last_verified_at", "confidence_level", "extraction_confidence", "field_provenance", "created_at", "updated_at",
     ]
     with get_db(db_path) as conn:
@@ -660,10 +661,12 @@ def discover_opportunities(query: str, opportunity_type: str, provider: Optional
     query = query.strip()
     if provider is None:
         found = hackathon_feeds.search(query, opportunity_type)
-        if len(found["failed"]) < len(hackathon_feeds.SITES):
-            return _save_open(query, found["items"], db_path, unreachable=sorted(found["failed"]))
-        if not os.getenv("BRAVE_SEARCH_API_KEY"):
-            return {"success": False, "query": query, "error": "Unstop and Devpost could not be reached. Check your internet connection.",
+        sites = hackathon_feeds.sites_for(opportunity_type)
+        if len(found["failed"]) < len(sites):
+            outcome = _save_open(query, found["items"], db_path, unreachable=sorted(found["failed"]))
+            return {**outcome, "note": found["note"]} if found["note"] else outcome
+        if opportunity_type != "hackathon" or not os.getenv("BRAVE_SEARCH_API_KEY"):
+            return {"success": False, "query": query, "error": f"{' and '.join(sites)} could not be reached. Check your internet connection.",
                     "saved": [], "candidates_found": 0}
         provider = BraveSearchProvider()
     fetcher = fetcher or RespectfulPageFetcher()

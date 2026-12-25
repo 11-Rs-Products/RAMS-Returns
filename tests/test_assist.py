@@ -108,7 +108,7 @@ class ReminderTests(Base):
         self.assertEqual(reminders.due_reminders(self.now, 10, self.db), [])  # too early in the day
         summary = reminders.due_reminders(self.now.replace(hour=9), 10, self.db)
         self.assertEqual(len(summary), 1)
-        self.assertEqual(summary[0]["body"], "Due today: Lab report. Due tomorrow: Quiz. Registration closes soon: Big Hack.")
+        self.assertEqual(summary[0]["body"], "Due today: Lab report. Due tomorrow: Quiz. Closing soon: Big Hack.")
 
     def test_turned_off(self):
         tasks.create_task("Lab report", due_at="2027-01-06", db_path=self.db)

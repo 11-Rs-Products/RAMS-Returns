@@ -199,6 +199,13 @@ CREATE TABLE IF NOT EXISTS opportunities (
     themes TEXT,
     participation_cost TEXT,
     prize_information TEXT,
+    -- Internships only
+    stipend TEXT,
+    work_mode TEXT,        -- remote, office, hybrid or field
+    commitment TEXT,       -- full_time, part_time or contractual
+    duration TEXT,
+    weekly_hours REAL,     -- only when the listing states it
+    fee_warning TEXT,      -- the sentence that asks the student to pay
     status TEXT NOT NULL DEFAULT 'discovered'
         CHECK (status IN ('discovered', 'open', 'closed', 'unknown')),
     source_name TEXT,

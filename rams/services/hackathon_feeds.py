@@ -1,4 +1,4 @@
-"""Open hackathons and competitions, from the public listing feeds of Unstop and Devpost.
+"""Open hackathons, competitions and internships, from the public listing feeds of Unstop and Devpost.
 
 The feeds state the exact deadline and whether entry is open, which their web pages do not
 do in a readable way. Both sites' robots.txt allow these addresses. Nothing about the
@@ -11,10 +11,11 @@ import json
 import re
 import time
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from rams.services import internships
 from rams.timeutil import get_configured_timezone
 
 UNSTOP = "https://unstop.com/api/public"
@@ -24,6 +25,15 @@ HEADERS = {"User-Agent": "RAMS-Opportunity-Discovery/1.0", "Accept": "applicatio
 FILLER = set("a an the and or for of in on to with me my i want find show some any new best open upcoming online virtual remote offline "
              "hackathon hackathons competition competitions contest contests challenge challenges event events student students "
              "college university beginner beginners friendly india indian global free near".split())
+INTERNSHIP_FILLER = set("internship internships intern interns job jobs role roles position paid unpaid stipend work working from home wfh "
+                        "part full time summer winter months month".split())
+REMOTE_WORDS = {"online", "virtual", "remote", "wfh"}
+# Unstop's search ignores places, so RAMS filters by city itself. Other spellings point to the feed's.
+CITIES = {name: name for name in """ahmedabad bangalore bhopal bhubaneswar chandigarh chennai coimbatore dehradun delhi faridabad ghaziabad goa gurgaon
+          guwahati hyderabad indore jaipur kanpur kochi kolkata lucknow ludhiana mohali mumbai mysore nagpur nashik noida patna pune raipur
+          rajkot ranchi surat thane trivandrum udaipur vadodara vijayawada visakhapatnam""".split()}
+CITIES.update(bengaluru="bangalore", gurugram="gurgaon", bombay="mumbai", madras="chennai", calcutta="kolkata", cochin="kochi", vizag="visakhapatnam", mysuru="mysore")
+ALIASES = {"bangalore": "bengaluru", "gurgaon": "gurugram", "kochi": "cochin", "mysore": "mysuru"}
 PER_SITE = 12
 
 
@@ -32,9 +42,14 @@ def _get(url: str, params: Optional[List] = None) -> Dict[str, Any]:
         return json.loads(response.read(5_000_000).decode("utf-8"))
 
 
-def keywords(query: str) -> List[str]:
+def keywords(query: str, kind: str = "hackathon") -> List[str]:
     words = re.findall(r"[a-z0-9+#]+", query.lower())
-    return list(dict.fromkeys(w for w in words if w not in FILLER))
+    filler = FILLER | INTERNSHIP_FILLER if kind == internships.KIND else FILLER
+    return list(dict.fromkeys(w for w in words if w not in filler and not (kind == internships.KIND and w in CITIES)))
+
+
+def cities(query: str) -> List[str]:
+    return list(dict.fromkeys(CITIES[w] for w in re.findall(r"[a-z]+", query.lower()) if w in CITIES))
 
 
 def _plain(markup: Optional[str], limit: int = 1000) -> Optional[str]:
@@ -77,7 +92,7 @@ def _from_unstop(row: Dict[str, Any], kind: str) -> Dict[str, Any]:
         "is_online": online, "format": {True: "online", False: "offline"}.get(online),
         "location": "Online" if online else ", ".join(filter(None, [place.get("city"), place.get("state")])) or None,
         "eligible_education_levels": ", ".join(who) or None,
-        "required_skills": ", ".join(s["skill_name"] for s in row.get("required_skills") or [] if s.get("skill_name")) or None,
+        "required_skills": ", ".join(dict.fromkeys(s["skill_name"] for s in row.get("required_skills") or [] if s.get("skill_name"))) or None,
         "team_size_rules": (f"{low}" if low == high else f"{low} to {high}") if low and high else None,
         "participation_cost": f"INR {fees[0]}" if fees else None,
         "prize_information": "; ".join(prizes[:4]) or None,
@@ -85,13 +100,32 @@ def _from_unstop(row: Dict[str, Any], kind: str) -> Dict[str, Any]:
     }
 
 
+def _from_unstop_internship(row: Dict[str, Any]) -> Dict[str, Any]:
+    item = _from_unstop(row, internships.KIND)
+    job = row.get("jobDetail") or {}
+    details = internships.read_details(job, row.get("details") or "")
+    towns = list(dict.fromkeys(place["city"] for place in row.get("locations") or [] if place.get("city")))
+    mode = details["work_mode"]
+    return {
+        **item, **details,
+        "event_end_date": None,  # the feed's end date is when applications close, not when the internship ends
+        # The feed calls every internship "online", so only the job details are trusted.
+        "is_online": None if mode is None else mode == "remote", "format": None, "team_size_rules": None,
+        "location": "Online" if mode == "remote" else ", ".join(towns[:3]) + (f" and {len(towns) - 3} more" if len(towns) > 3 else "") or None,
+        "place": None if mode == "remote" else ", ".join(towns),  # every city, for filtering; not saved
+    }
+
+
 def search_unstop(query: str, kind: str) -> List[Dict[str, Any]]:
-    section = "hackathons" if kind == "hackathon" else "competitions"
-    params = [("opportunity", section), ("page", 1), ("per_page", 20), ("oppstatus", "open")]
-    if keywords(query):  # Unstop fails on an empty search term
-        params.append(("searchTerm", " ".join(keywords(query))))
-    data = _get(f"{UNSTOP}/opportunity/search-result", params)
-    return [_from_unstop(row, kind) for row in data["data"]["data"]]
+    section = {"hackathon": "hackathons", internships.KIND: "internships"}.get(kind, "competitions")
+    params = [("opportunity", section), ("page", 1), ("per_page", 50 if kind == internships.KIND else 20), ("oppstatus", "open")]
+    if keywords(query, kind):  # Unstop fails on an empty search term
+        params.append(("searchTerm", " ".join(keywords(query, kind))))
+    rows = _get(f"{UNSTOP}/opportunity/search-result", params)["data"]["data"]
+    if kind == internships.KIND and cities(query) and len(rows) == 50:  # only some are in that city, so look further
+        for page in (2, 3):
+            rows += _get(f"{UNSTOP}/opportunity/search-result", [("page", page) if name == "page" else (name, value) for name, value in params])["data"]["data"]
+    return [_from_unstop_internship(row) if kind == internships.KIND else _from_unstop(row, kind) for row in rows]
 
 
 def _lookup_unstop(url: str, kind: str) -> Optional[Dict[str, Any]]:
@@ -101,7 +135,9 @@ def _lookup_unstop(url: str, kind: str) -> Optional[Dict[str, Any]]:
     data = _get(f"{UNSTOP}/competition/{number.group(1)}")
     row = data.get("data", data)
     row = row.get("competition", row)
-    return _from_unstop(row, kind) if row.get("title") else None
+    if not row.get("title"):
+        return None
+    return _from_unstop_internship(row) if kind == internships.KIND else _from_unstop(row, kind)
 
 
 # ── Devpost ─────────────────────────────────────────────────────────────
@@ -176,27 +212,70 @@ def _lookup_devpost(url: str, title: str, kind: str) -> Optional[Dict[str, Any]]
 SITES = {"Unstop": search_unstop, "Devpost": search_devpost}
 
 
+def sites_for(kind: str) -> List[str]:
+    return list(SITES) if kind == "hackathon" else ["Unstop"]
+
+
+def _internship_filters(rows: List[Dict[str, Any]], query: str, relevance) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """"paid", "remote", "part time" and cities are conditions, not topics. Returns what meets them all,
+    and when nothing does, which condition ruled out the last matches."""
+    text = query.lower()
+    asked = set(re.findall(r"[a-z]+", text))
+    topics = keywords(query, internships.KIND)
+
+    def covers(row: Dict[str, Any], *fields: str) -> bool:
+        body = " ".join(row[f] or "" for f in fields).lower()
+        # Short words must match whole ("ai" is not "aim"). Longer ones match on their start, so "development" finds "developer".
+        return all(re.search(rf"(?<![a-z0-9]){re.escape(w[:6])}" + (r"(?![a-z0-9])" if len(w) <= 3 else ""), body) for w in topics)
+
+    conditions = []
+    places = cities(query)
+    if places:
+        spellings = places + [ALIASES[p] for p in places if p in ALIASES]
+        conditions.append(("in " + " or ".join(p.capitalize() for p in places), lambda r: any(p in (r["place"] or "").lower() for p in spellings)))
+    if asked & REMOTE_WORDS or "from home" in text:
+        conditions.append(("from home", lambda r: r["work_mode"] == "remote"))
+    if "paid" in asked:
+        conditions.append(("paid", lambda r: bool(r["stipend"]) and r["stipend"] != "Unpaid"))
+    for pattern, timing in (("part[ -]?time", "part_time"), ("full[ -]?time", "full_time")):
+        if re.search(pattern, text):
+            conditions.append((timing.replace("_", " "), lambda r, timing=timing: r["commitment"] == timing))
+
+    # Unstop also returns loose matches. Take the strictest level that finds something.
+    if topics:
+        rows = [r for r in rows if covers(r, "title", "required_skills")] or [r for r in rows if covers(r, "title", "required_skills", "description")] \
+            or [r for r in rows if relevance(r) > 0]
+    for name, meets in conditions:
+        left = [r for r in rows if meets(r)]
+        if rows and not left:
+            return [], f"{len(rows)} came close, but {'it is' if len(rows) == 1 else 'none are'} {'not ' if len(rows) == 1 else ''}{name}."
+        rows = left
+    return rows, None
+
+
 def search(query: str, kind: str) -> Dict[str, Any]:
     """Best matches from each site, plus the sites that could not be reached."""
-    items, failed = [], {}
-    words = keywords(query)
+    items, failed, note = [], {}, None
+    words = keywords(query, kind)
     asked = set(query.lower().split())
 
     def relevance(item: Dict[str, Any]) -> int:
         title = set(re.findall(r"[a-z0-9+#]+", item["title"].lower()))
-        rest = set(re.findall(r"[a-z0-9+#]+", " ".join(filter(None, [item.get("description"), item.get("required_skills")])).lower()))
+        rest = set(re.findall(r"[a-z0-9+#]+", " ".join(filter(None, [item.get("description"), item.get("required_skills"), item.get("location")])).lower()))
         return sum(3 if w in title else 1 if w in rest else 0 for w in words)
 
-    for site, find in SITES.items():
+    for site in sites_for(kind):
         try:
-            rows = [r for r in find(query, kind) if r["title"] and r["source_url"]]
+            rows = [r for r in SITES[site](query, kind) if r["title"] and r["source_url"]]
         except Exception as exc:
             failed[site] = str(exc)
             continue
-        if "online" in asked:
+        if kind == internships.KIND:
+            rows, note = _internship_filters(rows, query, relevance)
+        elif "online" in asked:
             rows = [r for r in rows if r["is_online"] is not False]
         items += sorted(rows, key=relevance, reverse=True)[:PER_SITE]
-    return {"items": items, "failed": failed}
+    return {"items": items, "failed": failed, "note": note}
 
 
 def lookup(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:

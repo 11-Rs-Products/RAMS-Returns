@@ -23,7 +23,7 @@
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now
-Voice, automatic email or WhatsApp sending, live calendar sync, team logins, internships and scholarships.
+Voice, automatic email or WhatsApp sending, live calendar sync, team logins and scholarships.
 
 ## Decisions (change these if you disagree)
 - **Platform:** local-first Streamlit app with SQLite, for one student.
@@ -31,6 +31,7 @@ Voice, automatic email or WhatsApp sending, live calendar sync, team logins, int
 - **Scheduling objective:** leave the least priority-weighted work undone; on a tie, earliest deadline first.
 - **Time zone:** `RAMS_TIMEZONE`, otherwise the computer's own time zone.
 - **Hackathon effort:** 20 hours unless the student changes it, always labelled an assumption.
+- **Internships:** 3 hours to apply, done within a week. Weekly hours come from the listing, or 40 (full time) and 20 (part time) as a labelled assumption.
 - **Name:** "RAMS" is not expanded in the product.
 
 ## Done when
@@ -42,6 +43,6 @@ Voice, automatic email or WhatsApp sending, live calendar sync, team logins, int
 - 5 to 10 students use it for two weeks, and at least half replan in week two.
 
 ## After the MVP
-Done: timetable and syllabus import, reminders, learned time estimates.
+Done: timetable and syllabus import, reminders, learned time estimates, internships.
 
-Next: Google Calendar sync, internships and scholarships, email drafts, then voice.
+Next: Google Calendar sync, email drafts, then voice. Scholarships need a source: Unstop lists almost none.

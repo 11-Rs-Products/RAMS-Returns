@@ -17,7 +17,8 @@ where the UI and the chat both get it and tests can reach it.
 |---|---|
 | `tasks`, `availability` | Tasks, weekly routine, one-off commitments, input validation |
 | `planning` | Allocates study time, plans, proposals, replanning, "what now", workload simulation |
-| `hackathon_feeds` | Reads the public listings of Unstop and Devpost |
+| `hackathon_feeds` | Reads the public listings of Unstop and Devpost, including Unstop's internships |
+| `internships` | Pay, weekly hours and fees in a listing, and whether an internship fits around classes |
 | `opportunities` | Search, saving, refreshing, provenance, duplicates. Reads web pages only as a fallback |
 | `importer` | Calendar files, and saving rows the student approved (`rams/ai/document_reader.py` reads pictures, PDFs and text) |
 | `reminders` | Desktop notifications from a background thread, each sent once |
@@ -72,5 +73,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search and `test_assist.py` import,
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships and `test_assist.py` import,
 reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

@@ -12,7 +12,7 @@ from streamlit.testing.v1.element_tree import ButtonGroup
 
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
-from rams.services import memory, opportunities, planning, tasks
+from rams.services import memory, opportunities, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
@@ -115,6 +115,19 @@ class PageTests(unittest.TestCase):
         add = next(b for b in page.button if b.label in ("Add these tasks", "Add them anyway"))
         self.check(add.click().run())
         self.assertGreater(len(tasks.list_tasks(status="all", limit=500)), before)
+
+    def test_internship_time_check_tracks_an_application(self):
+        fill()
+        chosen = next(o["id"] for o in opportunities.list_opportunities("internship"))
+        page = self.check(AppTest.from_string(
+            "from rams.ui.opportunities import _capacity\nfrom rams.services.opportunities import get_opportunity\n"
+            f"_capacity(get_opportunity({chosen}))", default_timeout=30).run())
+        self.assertIn("15h a week", " ".join(m.value for m in page.success))
+        self.check(page.checkbox[0].check().run())
+        self.check(self.button(page, "Track this application").click().run())
+        row = next(r for r in pipeline.get_pipeline() if r["opportunity_id"] == chosen)
+        self.assertEqual((row["stage"], row["task_count"]), ("registered", 0))
+        self.assertIn("Python Developer Internship", " ".join(m.value for m in self.open("opportunities").markdown))
 
     def test_profile_form_saves(self):
         page = self.open("about")

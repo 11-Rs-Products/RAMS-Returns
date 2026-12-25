@@ -616,10 +616,13 @@ def discover_student_opportunities(
     opportunity_type: str = "hackathon",
     db_path: Optional[os.PathLike] = None,
 ) -> Dict[str, Any]:
-    """Searches a configured web provider and saves source-tracked opportunities.
+    """
+    Finds hackathons, competitions or internships that are still open on Unstop and Devpost, and saves them.
 
-    This tool returns an honest configuration or provider error when live web search
-    is unavailable; it never manufactures opportunities from the language model.
+    Args:
+        query: Topic words, such as "machine learning". For internships it may also contain a city and
+            the conditions "paid", "remote" and "part time".
+        opportunity_type: hackathon, internship, coding_competition, student_competition or innovation_challenge.
     """
     from rams.services.opportunities import discover_opportunities
     return discover_opportunities(query=query, opportunity_type=opportunity_type, db_path=db_path)
@@ -741,18 +744,19 @@ def refresh_opportunity_ranking_tool(
 # MVP Tools: capacity, pipeline, replanning and teams
 # ============================================================================
 
-def check_opportunity_capacity(opportunity_id: int, estimated_hours: Optional[float] = None, already_registered: bool = False, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
+def check_opportunity_capacity(opportunity_id: int, estimated_hours: Optional[float] = None, already_registered: bool = False, weekly_hours: Optional[float] = None, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Checks whether the student has time for a saved opportunity, and which existing tasks would slip.
-    Call for 'Do I have time for this hackathon?'. Saves nothing.
+    Call for 'Do I have time for this hackathon?' or internship. Saves nothing.
 
     Args:
         opportunity_id: ID of the saved opportunity.
-        estimated_hours: The student's own estimate of the work. Omit to assume 20 hours.
-        already_registered: True if the student has already signed up.
+        estimated_hours: The student's own estimate of the work, or of the time to apply for an internship. Omit to use a usual figure.
+        already_registered: True if the student has already signed up or applied.
+        weekly_hours: Internships only: hours a week once it starts. Pass it only if the student stated a number; never guess.
     """
     from rams.services.pipeline import check_capacity
-    return check_capacity(opportunity_id, estimated_hours, already_registered, db_path=db_path)
+    return check_capacity(opportunity_id, estimated_hours, already_registered, db_path=db_path, weekly_hours=weekly_hours)
 
 
 def pursue_opportunity(opportunity_id: int, estimated_hours: Optional[float] = None, already_registered: bool = False, confirmed: bool = False, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
@@ -776,6 +780,7 @@ def set_opportunity_stage(opportunity_id: int, stage: str, db_path: Optional[os.
     Args:
         opportunity_id: ID of the saved opportunity.
         stage: discovered, interested, evaluating, registered, in_progress, submitted or skipped.
+            For an internship: interested, applied, interview, offer or closed.
     """
     from rams.services.pipeline import set_stage
     return set_stage(opportunity_id, stage, db_path=db_path)

@@ -36,6 +36,11 @@ def fill(db=None):
         "eligible_education_levels": "Undergraduate students", "required_skills": "Python, React", "organizer": "Example Labs",
         "prize_information": "$5,000 in prizes", "source_trust": "official"}, db_path=db)
     opportunities.save_opportunity({
+        "title": "Python Developer Internship", "opportunity_type": "internship", "platform": "Unstop", "organizer": "Example Labs",
+        "source_url": "https://unstop.com/internships/python-developer-demo-1", "registration_deadline": day(8), "is_online": True, "location": "Online",
+        "work_mode": "remote", "commitment": "part_time", "stipend": "₹10,000 a month", "duration": "3 months", "weekly_hours": 15,
+        "eligible_education_levels": "Undergraduate", "required_skills": "Python, SQL", "source_trust": "official"}, db_path=db)
+    opportunities.save_opportunity({
         "title": "FinTech Sprint", "opportunity_type": "hackathon", "platform": "Unstop", "source_url": "https://unstop.com/hackathons/fintech-sprint-demo",
         "registration_deadline": day(2), "event_end_date": day(4), "is_online": False, "location": "Mumbai",
         "eligible_education_levels": "Postgraduate students only", "required_skills": "Java, Kotlin"}, db_path=db)

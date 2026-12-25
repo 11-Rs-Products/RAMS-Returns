@@ -57,7 +57,7 @@ def _summary(now: datetime, db_path) -> List[str]:
             due["Due today" if day == today else "Due tomorrow"].append(t["title"])
     closing = [p["title"] for p in get_pipeline(db_path) if p["stage"] in ("interested", "evaluating") and p["registration_deadline"]
                and today.isoformat() <= p["registration_deadline"][:10] <= (today + timedelta(days=2)).isoformat()]
-    due["Registration closes soon"] = closing
+    due["Closing soon"] = closing
     return [f"{label}: {', '.join(names[:3])}{f' and {len(names) - 3} more' if len(names) > 3 else ''}." for label, names in due.items() if names]
 
 
