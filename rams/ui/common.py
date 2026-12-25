@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 import streamlit as st
 
 from rams.ai.runtime import list_pending_actions, resolve_pending_action
+from rams.services.tasks import complete_task, set_actual_time
 from rams.timeutil import due_day_and_cutoff, today_local
 
 PRIORITIES = ["high", "medium", "low"]
@@ -70,6 +71,35 @@ def attempt(action: Callable[[], Any], success: str) -> None:
         return
     warning = result.get("warning") if isinstance(result, dict) else None
     notify(f"{success} {warning}" if warning else success)
+
+
+def finish_task(task: Dict[str, Any], message: str) -> None:
+    """Marks a task done and asks how long it took, which teaches RAMS the student's pace."""
+    complete_task(task["id"])
+    if task.get("estimated_minutes"):
+        st.session_state["ask_time"] = {k: task[k] for k in ("id", "title", "estimated_minutes")}
+    notify(message)
+
+
+def ask_time_taken() -> None:
+    task = st.session_state.get("ask_time")
+    if not task:
+        return
+    guess = task["estimated_minutes"] / 60
+    with st.form(f"took_{task['id']}"):
+        text, hours, save, skip = st.columns([5, 2, 1, 1], vertical_alignment="bottom")
+        text.markdown(f"How long did **{escape(task['title'])}** really take?  \n:gray[:small[You guessed {duration(task['estimated_minutes'])}. "
+                      "This teaches RAMS your pace.]]")
+        took = hours.number_input("Hours", 0.25, 1000.0, max(0.25, guess), 0.25)
+        saved = save.form_submit_button("Save", type="primary")
+        if saved or skip.form_submit_button("Skip"):
+            del st.session_state["ask_time"]
+            if saved:
+                try:
+                    set_actual_time(task["id"], round(took * 60))
+                except ValueError as exc:  # deleted meanwhile
+                    notify(str(exc), ok=False)
+            st.rerun()
 
 
 @st.dialog("Are you sure?")

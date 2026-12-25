@@ -7,6 +7,8 @@ headingFontWeights = [700, 600, 600, 600, 600, 600]
 [server]
 # Only this computer can open RAMS. Your schedule and chats are not shared with the network.
 address = "localhost"
+# Megabytes. Enough for a photo or a syllabus.
+maxUploadSize = 15
 
 [browser]
 gatherUsageStats = false

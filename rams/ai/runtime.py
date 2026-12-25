@@ -26,6 +26,8 @@ CONFIRM_TOOLS = {
     "remove_study_session", "pursue_opportunity",
 }
 
+MAX_TOOL_ROUNDS = 8  # model replies that may ask for tools before RAMS stops the turn
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

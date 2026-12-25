@@ -138,7 +138,7 @@ def extract_candidate_memories_raw(
     if provider == "nvidia":
         return generate_nvidia_response(
             [{"role": "user", "content": f"Extract all useful facts from this conversation:\n\n{conversation_text}"}],
-            model=model, api_key=api_key, enable_tools=False,
+            model=model, api_key=api_key, enable_tools=False, think=False,
             system_instruction=EXTRACTION_SYSTEM_PROMPT + '\nReply with only this JSON shape: {"memories": '
             '[{"category": "", "key": "", "value": "", "confidence": 0.9}]}',
         )["text"]

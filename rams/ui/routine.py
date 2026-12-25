@@ -8,7 +8,7 @@ import streamlit as st
 
 from rams.services import availability
 from rams.timeutil import today_local
-from rams.ui.common import as_time, attempt, busy_items, clock, confirm, escape, header, nice_day, week_grid
+from rams.ui.common import as_time, attempt, busy_items, clock, confirm, escape, header, nice_day, page_link, week_grid
 
 DAYS = availability.ORDERED_WEEKDAYS
 CATEGORIES = ["class", "study", "gym", "sleep", "commute", "work", "personal", "other"]
@@ -75,6 +75,7 @@ def render() -> None:
     events = availability.list_one_time_commitments(date_from=today_local().isoformat())
     if recurring:
         week_grid(busy_items(recurring, []))
+    page_link("import", "Import a timetable or calendar", "upload_file")
     with st.expander("Add something", expanded=not recurring, icon=":material/add:"):
         _add_forms()
 

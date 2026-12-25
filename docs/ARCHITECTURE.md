@@ -7,7 +7,6 @@ app.py                 page list and startup
 rams/ui/               one file per page; shows data and calls services
 rams/ai/               chat, prompts, tools, memory extraction
 rams/services/         all rules and storage; knows nothing about the UI or the AI
-rams/integrations/     optional OpenShell sandbox
 rams/db.py, schema.sql connections, tables, upgrades
 ```
 
@@ -18,7 +17,11 @@ where the UI and the chat both get it and tests can reach it.
 |---|---|
 | `tasks`, `availability` | Tasks, weekly routine, one-off commitments, input validation |
 | `planning` | Allocates study time, plans, proposals, replanning, "what now", workload simulation |
-| `opportunities` | Search, page reading, date extraction, provenance, duplicates |
+| `hackathon_feeds` | Reads the public listings of Unstop and Devpost |
+| `opportunities` | Search, saving, refreshing, provenance, duplicates. Reads web pages only as a fallback |
+| `importer` | Calendar files, and saving rows the student approved (`rams/ai/document_reader.py` reads pictures, PDFs and text) |
+| `reminders` | Desktop notifications from a background thread, each sent once |
+| `pace` | Real time against estimates. Used by planning when the student turns it on |
 | `eligibility`, `ranking` | Rule-based checks and a 100-point score with reasons |
 | `pipeline` | "Do I have time?", an opportunity's tasks and its stage |
 | `teams` | Members, shared free time, owners, overload |
@@ -53,6 +56,8 @@ Both providers go through `rams/ai/runtime.py`:
 3. Every call is written to `action_log`.
 4. If the model fails midway or says nothing, `describe_turn` reports what really ran.
 
+RAMS runs the tool loop itself for both providers. The Gemini SDK can do it too, but it ended streams without an answer.
+
 Gemini falls back to another model only if nothing has been said or done yet, so an action can never run twice.
 Text from web pages is treated as data. The UI shows it through `escape`, so it cannot add links or images.
 
@@ -67,4 +72,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_mvp.py` and `test_hardening.py` hold regression tests.
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search and `test_assist.py` import,
+reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

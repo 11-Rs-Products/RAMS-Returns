@@ -337,6 +337,14 @@ def compute_application_availability(opp: Dict[str, Any]) -> Tuple[str, str]:
         if d is not None:
             found_dates.append((d, label))
 
+    if opp.get("status") == "closed":
+        return AVAIL_CLOSED, "The organizer has closed registration."
+    if not found_dates:
+        for field, label in (("event_end_date", "The event ended"), ("submission_deadline", "Submissions closed")):
+            ended = _parse_date_safe(opp.get(field))
+            if ended is not None and ended < today:
+                return AVAIL_CLOSED, f"{label} on {ended}."
+
     if found_dates:
         past = [(d, lbl) for d, lbl in found_dates if d < today]
         if past:
@@ -457,7 +465,7 @@ def _check_education(
     if _any_overlap(student_edu, edu_text):
         return EligibilityFinding("education_level", SATISFIED,
                                   f"Your education ({student_edu}) matches the requirement ({edu_text}).", **evidence)
-    if re.search(r"\b(?:all|any)\s+(?:\w+\s+)?students?\b", edu_text, re.I):
+    if re.search(r"^\s*(?:all|any|everyone|anyone)\s*$|\b(?:all|any)\s+(?:\w+\s+)?students?\b", edu_text, re.I):
         return EligibilityFinding("education_level", SATISFIED, f"Open to all students ({edu_text}).", **evidence)
 
     return EligibilityFinding(

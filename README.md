@@ -21,7 +21,7 @@ python3 -m streamlit run app.py
 
 Planning, tasks, routine and teams work without any API key. For chat, add a
 [Gemini](https://aistudio.google.com/apikey) or [NVIDIA](https://build.nvidia.com) key to `.env`.
-For hackathon search, add a [Brave Search](https://brave.com/search/api/) key.
+Hackathon search needs no key.
 
 To look around with sample data first, without touching your own:
 
@@ -39,10 +39,11 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | **Tasks** | Add work with a deadline and a rough number of hours |
 | **Week plan** | Get study sessions fitted around classes, replan after missing some, export to a calendar |
 | **Routine** | Enter classes, sleep, gym and appointments |
-| **Opportunities** | Find hackathons, see how well they match, and check "Do I have time?" |
+| **Import** | Read a timetable photo, syllabus PDF or calendar file into your routine and tasks |
+| **Opportunities** | Find hackathons you can still enter, see how well they match, and check "Do I have time?" |
 | **Team** | Share out work, spot overload, find meeting times |
 | **About me** | See and correct everything RAMS knows about you |
-| **Settings** | Choose the AI, export or erase your data, see what RAMS did |
+| **Settings** | Choose the AI, set reminders, export or erase your data, see what RAMS did |
 
 ## What to trust
 
@@ -51,7 +52,10 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 - A new plan is a proposal until you accept it.
 - When you chat, your message goes to the AI provider you chose. Unless you turn it off in Settings, your
   tasks, schedule and profile go with it. API keys stay in `.env` and are never saved in the database.
-- Hackathon details are read from web pages and can be wrong. Check dates on the official page.
+- Hackathon dates come from the public listings of Unstop and Devpost. Check them on the official page before you rely on them.
+- Pictures, PDFs and text you import are read by Google Gemini, or by NVIDIA for text if you have no Gemini key. Calendar files are
+  read on your computer. Nothing is saved until you approve it.
+- Reminders appear only while RAMS is running.
 
 ## Develop
 
@@ -61,5 +65,5 @@ python3 -m pytest
 ```
 
 Tests run offline against temporary databases. `RAMS_LIVE_TESTS=1` also tries memory extraction against Gemini.
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code fits together, [docs/MVP.md](docs/MVP.md)
-the scope and decisions, and [docs/OPENSHELL.md](docs/OPENSHELL.md) the optional sandbox.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the code fits together, and [docs/MVP.md](docs/MVP.md)
+the scope and decisions.

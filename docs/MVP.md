@@ -23,8 +23,7 @@
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now
-Voice, automatic email or WhatsApp sending, live calendar sync, team logins, syllabus import,
-notifications, internships and scholarships.
+Voice, automatic email or WhatsApp sending, live calendar sync, team logins, internships and scholarships.
 
 ## Decisions (change these if you disagree)
 - **Platform:** local-first Streamlit app with SQLite, for one student.
@@ -43,5 +42,6 @@ notifications, internships and scholarships.
 - 5 to 10 students use it for two weeks, and at least half replan in week two.
 
 ## After the MVP
-Google Calendar sync, syllabus and timetable import, learned time estimates, reminders,
-email drafts, then voice.
+Done: timetable and syllabus import, reminders, learned time estimates.
+
+Next: Google Calendar sync, internships and scholarships, email drafts, then voice.

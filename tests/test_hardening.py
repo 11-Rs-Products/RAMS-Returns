@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.error import URLError
 
 import testing_env  # noqa: F401
+from google.genai import types
 from demo_data import fill
 
 from rams.ai import chat, memory_extractor, nvidia
@@ -191,9 +192,26 @@ class ChatTests(unittest.TestCase):
             return "".join(chat.stream_chat_response([{"role": "user", "content": "hi"}], provider="gemini", api_key="k"))
 
     @staticmethod
-    def chunk(text):
-        part = type("P", (), {"text": text, "thought": False})
-        return type("C", (), {"candidates": [type("D", (), {"content": type("E", (), {"parts": [part]})})]})
+    def chunk(text=None, call=None):
+        part = types.Part(text=text) if call is None else types.Part(
+            function_call=types.FunctionCall(name=call[0], args=call[1]), thought_signature=b"sig")
+        return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))])
+
+    def test_a_tool_result_goes_back_and_the_answer_is_shown(self):
+        seen = []
+
+        def stream(model, contents, config):
+            seen.append(list(contents))
+            yield self.chunk("The answer is 42.") if len(seen) == 2 else self.chunk(call=("calculate", {"expression": "6*7"}))
+        self.assertEqual(self.ask(stream), "The answer is 42.")
+        asked, answered = seen[1][-2:]
+        self.assertEqual(asked.parts[0].thought_signature, b"sig")
+        self.assertIn("42", json.dumps(answered.parts[0].function_response.response))
+
+    def test_endless_tool_calls_are_stopped(self):
+        def stream(model, contents, config):
+            yield self.chunk(call=("calculate", {"expression": "1+1"}))
+        self.assertIn("too many steps", self.ask(stream))
 
     def test_busy_model_falls_back(self):
         used = []

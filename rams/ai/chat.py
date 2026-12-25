@@ -3,6 +3,7 @@ LLM Client Module for Google Gemini API.
 Handles connection, configuration, and generation using google-genai SDK.
 """
 
+import json
 import logging
 import os
 from typing import Generator, List, Dict, Optional
@@ -10,7 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from rams.ai.runtime import describe_turn, model_tools
+from rams.ai.runtime import MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, model_tools
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -122,20 +123,34 @@ def stream_chat_response(
     turn_log: List[Dict] = []
     if enable_tools:
         config_kwargs["tools"] = model_tools(turn_log)
+        # RAMS runs the tools itself: the SDK's automatic mode can end a stream without the final answer.
+        config_kwargs["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
     config = types.GenerateContentConfig(**config_kwargs)
 
     models = [target_model] + [m for m in RECOMMENDED_MODELS if m != target_model][:2]
     said_anything = False
     for position, name in enumerate(models):
         try:
-            for chunk in client.models.generate_content_stream(model=name, contents=contents, config=config):
-                parts = chunk.candidates[0].content.parts if chunk.candidates and chunk.candidates[0].content else None
-                text = "".join(p.text for p in parts or [] if p.text and not p.thought)
-                if text:
-                    said_anything = True
-                    yield text
-            if not said_anything:
-                yield describe_turn(turn_log)
+            for _ in range(MAX_TOOL_ROUNDS + 1):
+                said_this_round, reply = False, []
+                for chunk in client.models.generate_content_stream(model=name, contents=contents, config=config):
+                    parts = chunk.candidates[0].content.parts if chunk.candidates and chunk.candidates[0].content else None
+                    reply += parts or []
+                    text = "".join(p.text for p in parts or [] if p.text and not p.thought)
+                    if text:
+                        if said_anything and not said_this_round:
+                            yield "\n\n"
+                        said_anything = said_this_round = True
+                        yield text
+                calls = [p.function_call for p in reply if p.function_call]
+                if not calls:
+                    if not said_anything or (turn_log and not said_this_round):
+                        yield ("\n\n" if said_anything else "") + describe_turn(turn_log)
+                    return
+                # The reply goes back unchanged: Gemini 3 needs the thought signatures in it.
+                contents.append(types.Content(role="model", parts=reply))
+                contents.append(types.Content(role="user", parts=[_run_call(call, turn_log) for call in calls]))
+            yield "\n\nI stopped after too many steps. " + describe_turn(turn_log)
             return
         except Exception as exc:
             code = getattr(exc, "code", None)
@@ -147,6 +162,14 @@ def stream_chat_response(
             if turn_log:
                 yield "\n\n" + describe_turn(turn_log)
             return
+
+
+def _run_call(call: types.FunctionCall, turn_log: List[Dict]) -> types.Part:
+    result = execute_model_tool(call.name, dict(call.args or {}), turn_log)
+    # Through JSON so that dates and database rows become plain values.
+    part = types.Part.from_function_response(name=call.name, response={"result": json.loads(json.dumps(result, default=str))})
+    part.function_response.id = call.id
+    return part
 
 
 def _explain_error(exc: Exception, code: Optional[int], model: str) -> str:

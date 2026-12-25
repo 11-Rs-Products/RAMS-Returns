@@ -5,8 +5,10 @@ from typing import Any, Dict, List
 
 import streamlit as st
 
-from rams.services.tasks import analyze_task_deadlines, complete_task, create_task, delete_task, list_tasks, update_task
-from rams.ui.common import PRIORITIES, PRIORITY_COLORS, as_date, attempt, duration, escape, header, nice_day, notify, row
+from rams.services.pace import get_pace
+from rams.services.settings import get_settings, save_settings
+from rams.services.tasks import analyze_task_deadlines, create_task, delete_task, list_tasks, update_task
+from rams.ui.common import PRIORITIES, PRIORITY_COLORS, as_date, ask_time_taken, attempt, duration, escape, finish_task, header, nice_day, notify, row
 
 STATUS_NAMES = {"pending": "Not started", "in_progress": "In progress", "completed": "Done"}
 
@@ -54,11 +56,10 @@ def _row(task: Dict[str, Any], overdue: bool = False) -> None:
     tick, text, edit = row(f"task-{task['id']}", [0.4, 7, 1])
     key = f"tick_{task['id']}_{task['status']}"
     if tick.checkbox("Done", value=done, key=key, label_visibility="collapsed") != done:
-        if done:
-            update_task(task["id"], status="pending")
-        else:
-            complete_task(task["id"])
-        notify("Task reopened." if done else "Task finished.")
+        if not done:
+            finish_task(task, "Task finished.")
+        update_task(task["id"], status="pending")
+        notify("Task reopened.")
     title = escape(task["title"])
     details = [f":red[{nice_day(task['due_at'])}]" if overdue else nice_day(task["due_at"])] if task["due_at"] else []
     if task["estimated_minutes"]:
@@ -72,8 +73,20 @@ def _row(task: Dict[str, Any], overdue: bool = False) -> None:
         _edit(task)
 
 
+def _pace() -> None:
+    pace = get_pace()
+    if not pace["known"] or 0.9 <= pace["factor"] <= 1.1:
+        return
+    using = get_settings()["use_pace"]
+    text = f"Your last {pace['count']} tasks took about **{pace['factor']:g}×** as long as you guessed."
+    if st.toggle(f"{text} Plan with my real pace", using, help="Week plans and time checks will use this instead of your raw estimates.") != using:
+        save_settings({"use_pace": not using})
+        notify("Replan your week to use this." if not using else "Plans will use your own estimates.")
+
+
 def render() -> None:
     header("Tasks")
+    ask_time_taken()
     _add_form()
     view, search = st.columns([2, 3], vertical_alignment="bottom")
     show = view.segmented_control("Show", ["To do", "Done"], default="To do", key="tasks_show", label_visibility="collapsed") or "To do"
@@ -98,6 +111,7 @@ def render() -> None:
         st.write("Nothing to do. Add a task above, or tell RAMS about it in Chat.")
         return
     st.caption(f"{total} open, about {duration(d['total_remaining_minutes'])} of work")
+    _pace()
     found = False
     for name, items in groups:
         items = sorted(match(items), key=lambda t: (t["due_at"] or "", PRIORITIES.index(t["priority"])))

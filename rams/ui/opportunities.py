@@ -1,12 +1,12 @@
 """Hackathons and competitions: matches, search, capacity check and tracking."""
 from __future__ import annotations
 
-import os
 from typing import Any, Dict, List
 
 import streamlit as st
 
 from rams.services import opportunities, pipeline
+from rams.services.eligibility import AVAIL_CLOSED, AVAIL_UNKNOWN, compute_application_availability
 from rams.services.profile import get_profile
 from rams.services.ranking import DEFAULT_WEIGHTS, rank_student_opportunities
 from rams.ui.common import as_date, attempt, confirm, duration, escape, header, nice_day, notify, page_link
@@ -86,8 +86,10 @@ def _card(o: Dict[str, Any], r: Dict[str, Any]) -> None:
         text.markdown(f"#### {escape(o['title'])}\n:gray[:small[{' · '.join(escape(f) for f in facts if f)}]]")
         score.metric("Match", f"{r['overall_score']:.0f}", help="Out of 100. Open “Why this score” for the breakdown.")
         label, color = ELIGIBILITY.get(r["eligibility_status"], ("Eligibility unconfirmed", "orange"))
+        closes = nice_day(deadline)
+        closes = closes.lower() if closes in ("Today", "Tomorrow") else closes
         soon = r["application_availability"] == "closing_soon"
-        st.markdown(f":{color}-badge[{label}] :{'orange' if soon else 'gray'}-badge[Register by {nice_day(deadline)}]")
+        st.markdown(f":{color}-badge[{label}] :{'orange' if soon else 'gray'}-badge[Register by {closes}]")
         notes = r["explanation"]
         for line in notes["main_advantages"][:2]:
             st.markdown(f":green[:material/check:] {escape(line)}")
@@ -110,6 +112,11 @@ def _matches(saved: Dict[int, Dict[str, Any]]) -> None:
         with st.container(border=True):
             st.write("Scores are rough until RAMS knows your course, skills and interests.")
             page_link("about", "Complete your profile")
+    if st.button("Check for changes", icon=":material/refresh:", help="Asks Unstop and Devpost for the latest dates."):
+        with st.spinner("Checking your saved listings"):
+            counts = opportunities.refresh_saved()
+        missed = f" {counts['failed']} could not be checked." if counts["failed"] else ""
+        notify(f"Checked {counts['checked']}. {counts['closed']} have closed.{missed}")
     # Scored on every visit, so results always reflect today's date, tasks and profile.
     ranked = rank_student_opportunities(active_only=True)["ranked_opportunities"]
     if not ranked:
@@ -117,7 +124,10 @@ def _matches(saved: Dict[int, Dict[str, Any]]) -> None:
     for r in ranked:
         _card(saved[r["opportunity_id"]], r)
 
-    unknown = [o for o in saved.values() if not (o["registration_deadline"] or o["application_deadline"])]
+    state = {i: compute_application_availability(o)[0] for i, o in saved.items()}
+    tracked = {r["opportunity_id"] for r in pipeline.get_pipeline()}
+    old = [o for i, o in saved.items() if i not in tracked and (state[i] == AVAIL_CLOSED or not opportunities.is_listing(o))]
+    unknown = [o for i, o in saved.items() if state[i] == AVAIL_UNKNOWN and opportunities.is_listing(o)]
     if unknown:
         st.subheader("Deadline unknown")
         st.caption("RAMS could not find a deadline. Check the page and enter it to get a score.")
@@ -125,30 +135,36 @@ def _matches(saved: Dict[int, Dict[str, Any]]) -> None:
             with st.container(border=True):
                 st.markdown(f"**{escape(o['title'])}**")
                 _actions(o, primary=False)
+    if old:
+        with st.expander(f"Closed or not real listings ({len(old)})"):
+            for o in old:
+                st.markdown(f":gray[{escape(o['title'])}]")
+            if st.button("Remove these", key="rm_old"):
+                confirm(f"Remove these {len(old)} from your saved list?",
+                        lambda: [opportunities.delete_opportunity(o["id"]) for o in old] and None, "Removed.", "Remove")
 
 
 def _find() -> None:
-    st.subheader("Search the web")
-    if not os.getenv("BRAVE_SEARCH_API_KEY"):
-        st.info("Web search needs a free Brave Search key. Add `BRAVE_SEARCH_API_KEY` to your `.env` file and restart RAMS. "
-                "You can still add opportunities yourself below.")
+    st.subheader("Search Unstop and Devpost")
+    st.caption("Only shows what you can still register for.")
     kinds = sorted(opportunities.ALLOWED_TYPES, key=lambda k: k != "hackathon")
     with st.form("opp_search"):
         a, b = st.columns([3, 1])
         query = a.text_input("What are you looking for?", placeholder="Online AI hackathons for students")
         kind = b.selectbox("Type", kinds, format_func=_type_name)
-        go = st.form_submit_button("Search Unstop and Devpost", type="primary", icon=":material/search:")
+        go = st.form_submit_button("Search", type="primary", icon=":material/search:")
     if go and not query.strip():
         st.error("Type what you are looking for first.")
     elif go:
-        with st.spinner("Searching and reading each page. This can take a minute."):
+        with st.spinner("Searching"):
             result = opportunities.discover_opportunities(query, kind)
         if not result["success"]:
             st.error(f"The search did not run: {result['error']}")
         elif not result["saved"]:
-            st.warning(f"{result['candidates_found']} results, but none was an individual Unstop or Devpost listing. Try different words.")
+            st.warning("Nothing open matches that. Try one or two topic words, such as “AI” or “web”.")
         else:
-            notify(f"Saved {len(result['saved'])} opportunities. See them under For you.")
+            down = f" {' and '.join(result['unreachable'])} could not be reached." if result.get("unreachable") else ""
+            notify(f"Found {len(result['saved'])} you can still enter. See them under For you.{down}")
 
     st.subheader("Add one yourself")
     with st.form("opp_add", clear_on_submit=True):

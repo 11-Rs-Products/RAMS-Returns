@@ -5,7 +5,8 @@ from pathlib import Path
 import streamlit as st
 
 from rams.db import init_db
-from rams.ui import about, chat, common, opportunities, routine, settings, tasks, team, today, week
+from rams.services import reminders
+from rams.ui import about, chat, common, import_page, opportunities, routine, settings, tasks, team, today, week
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -14,6 +15,7 @@ st.set_page_config(page_title="RAMS", page_icon=":material/event_available:", la
 
 if "database_ready" not in st.session_state:
     init_db()
+    reminders.start()
     st.session_state["database_ready"] = True
 
 PAGES = {
@@ -25,6 +27,7 @@ PAGES = {
         ("tasks", tasks, "Tasks", "checklist"),
         ("week", week, "Week plan", "calendar_view_week"),
         ("routine", routine, "Routine", "repeat"),
+        ("import", import_page, "Import", "upload_file"),
     ],
     "Grow": [
         ("opportunities", opportunities, "Opportunities", "emoji_events"),

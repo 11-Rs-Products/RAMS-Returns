@@ -293,6 +293,16 @@ def complete_task(task_id: int, db_path: Optional[os.PathLike] = None) -> Dict[s
     return update_task(task_id=task_id, status="completed", db_path=db_path)
 
 
+def set_actual_time(task_id: int, minutes: int, db_path: Optional[os.PathLike] = None) -> None:
+    """Records how long a task really took. RAMS learns the student's pace from this."""
+    if not 1 <= int(minutes) <= 60_000:
+        raise ValueError("Enter how long it took, in minutes.")
+    if not get_task(task_id, db_path=db_path):
+        raise ValueError(f"Task #{task_id} not found.")
+    with get_db(db_path) as conn:
+        conn.execute("UPDATE tasks SET actual_minutes = ? WHERE id = ?;", (int(minutes), task_id))
+
+
 def delete_task(task_id: int, confirmed: bool = False, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Deletes a task only if explicitly confirmed.

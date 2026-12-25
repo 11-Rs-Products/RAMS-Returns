@@ -6,6 +6,7 @@ import tempfile
 
 _folder = tempfile.mkdtemp(prefix="rams-tests-")
 atexit.register(shutil.rmtree, _folder, True)
+os.environ["RAMS_REMINDERS"] = "off"
 os.environ["DATABASE_PATH"] = os.path.join(_folder, "default.db")
 
 from rams.db import init_db

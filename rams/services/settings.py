@@ -13,6 +13,9 @@ DEFAULTS: Dict[str, Any] = {
     "use_memory": True,
     "learn_memories": True,
     "use_tools": True,
+    "reminders": True,
+    "reminder_minutes": 10,
+    "use_pace": False,  # plan with the student's real pace instead of their estimates
 }
 
 

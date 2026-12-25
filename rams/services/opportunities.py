@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 from urllib import robotparser
 
 from rams.db import get_db
+from rams.services import hackathon_feeds
 from rams.services.tasks import parse_and_validate_iso_date
 
 ALLOWED_TYPES = {"hackathon", "student_competition", "coding_competition", "innovation_challenge"}
@@ -56,9 +57,9 @@ def platform_for_url(value: Optional[str], require_listing: bool = False) -> Opt
     parsed = urlparse(url)
     host = parsed.hostname.lower() if parsed.hostname else ""
     path_parts = [part for part in parsed.path.lower().split("/") if part]
-    in_hackathons = len(path_parts) >= 2 and path_parts[0] == "hackathons"
+    in_hackathons = len(path_parts) >= 2 and path_parts[0] == "hackathons" and path_parts[1] != "amp"
     if host in {"unstop.com", "www.unstop.com"}:
-        platform, valid_path = "Unstop", in_hackathons
+        platform, valid_path = "Unstop", in_hackathons or (len(path_parts) >= 2 and path_parts[0] == "competitions")
     elif host in {"devpost.com", "www.devpost.com"}:
         platform, valid_path = "Devpost", in_hackathons
     elif re.fullmatch(r"[a-z0-9][a-z0-9-]*\.devpost\.com", host) and host.split(".")[0] not in DEVPOST_SERVICE_HOSTS:
@@ -644,26 +645,81 @@ def extract_candidate(result: Dict[str, Any], opportunity_type: str, fetched: Op
     }
 
 
+def _is_over(item: Dict[str, Any]) -> bool:
+    from rams.services.eligibility import AVAIL_CLOSED, compute_application_availability
+    return compute_application_availability(item)[0] == AVAIL_CLOSED
+
+
 def discover_opportunities(query: str, opportunity_type: str, provider: Optional[SearchProvider] = None, fetcher: Optional[RespectfulPageFetcher] = None, db_path=None) -> Dict[str, Any]:
-    if not query or not query.strip(): raise ValueError("A search query is required.")
-    if opportunity_type not in ALLOWED_TYPES: raise ValueError("Unsupported opportunity type.")
-    provider = provider or BraveSearchProvider()
+    """Finds and saves opportunities that are still open. Unstop and Devpost are asked directly;
+    a web search is used only if both are unreachable, or when a provider is passed in."""
+    if not query or not query.strip():
+        raise ValueError("A search query is required.")
+    if opportunity_type not in ALLOWED_TYPES:
+        raise ValueError("Unsupported opportunity type.")
+    query = query.strip()
+    if provider is None:
+        found = hackathon_feeds.search(query, opportunity_type)
+        if len(found["failed"]) < len(hackathon_feeds.SITES):
+            return _save_open(query, found["items"], db_path, unreachable=sorted(found["failed"]))
+        if not os.getenv("BRAVE_SEARCH_API_KEY"):
+            return {"success": False, "query": query, "error": "Unstop and Devpost could not be reached. Check your internet connection.",
+                    "saved": [], "candidates_found": 0}
+        provider = BraveSearchProvider()
     fetcher = fetcher or RespectfulPageFetcher()
     try:
-        results = provider.search(query.strip())
+        results = provider.search(query)
     except Exception as exc:
         return {"success": False, "query": query, "error": str(exc), "saved": [], "candidates_found": 0}
-    saved, skipped = [], []
+    candidates, skipped = [], []
     for result in results:
         try:
             url = validate_url(result.get("url"))
-            platform = platform_for_url(url, require_listing=True)
-            if not platform:
+            if not platform_for_url(url, require_listing=True):
                 skipped.append({"url": result.get("url"), "reason": "unsupported source or non-listing page"})
                 continue
-            fetched = fetcher.fetch(url)
-            candidate = extract_candidate(result, opportunity_type, fetched)
-            saved.append(save_opportunity(candidate, db_path=db_path))
+            candidates.append(extract_candidate(result, opportunity_type, fetcher.fetch(url)))
         except (ValueError, TypeError) as exc:
             skipped.append({"url": result.get("url"), "reason": str(exc)})
-    return {"success": True, "query": query, "candidates_found": len(results), "saved": saved, "skipped": skipped}
+    outcome = _save_open(query, candidates, db_path)
+    return {**outcome, "candidates_found": len(results), "skipped": skipped + outcome["skipped"]}
+
+
+def _save_open(query: str, items: List[Dict[str, Any]], db_path, unreachable: Iterable[str] = ()) -> Dict[str, Any]:
+    saved, skipped = [], []
+    for item in items:
+        if _is_over(item):
+            skipped.append({"url": item.get("source_url"), "reason": "registration has closed"})
+            continue
+        try:
+            saved.append(save_opportunity({"source_name": item.get("platform"), "source_trust": "official", **item}, db_path=db_path))
+        except (ValueError, TypeError) as exc:
+            skipped.append({"url": item.get("source_url"), "reason": str(exc)})
+    return {"success": True, "query": query, "candidates_found": len(items), "saved": saved, "skipped": skipped,
+            "unreachable": list(unreachable)}
+
+
+def is_listing(item: Dict[str, Any]) -> bool:
+    """False for old web results that were never one specific hackathon, such as a list or a forum thread."""
+    return item.get("source_name") == "Added by you" or not item.get("source_url") \
+        or platform_for_url(item["source_url"], require_listing=True) is not None
+
+
+def refresh_saved(db_path=None) -> Dict[str, int]:
+    """Re-reads saved listings that are not known to be over, so closed ones drop out and moved deadlines are right."""
+    counts = {"checked": 0, "closed": 0, "failed": 0}
+    for item in list_opportunities(limit=200, db_path=db_path):
+        if _is_over(item) or item["platform"] not in ALLOWED_PLATFORMS or not is_listing(item):
+            continue
+        try:
+            fresh = hackathon_feeds.lookup(item)
+            if fresh is None:
+                counts["failed"] += 1
+                continue
+            row = save_opportunity({**fresh, "source_url": item["source_url"], "source_name": item["platform"], "source_trust": "official"}, db_path=db_path)
+        except Exception:
+            counts["failed"] += 1
+            continue
+        counts["checked"] += 1
+        counts["closed"] += _is_over(row)
+    return counts

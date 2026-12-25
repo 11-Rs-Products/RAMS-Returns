@@ -18,7 +18,7 @@ from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import today_local
 
-PAGES = ["today", "chat", "tasks", "week", "routine", "opportunities", "team", "about", "settings"]
+PAGES = ["today", "chat", "tasks", "week", "routine", "import_page", "opportunities", "team", "about", "settings"]
 ROOT = Path(__file__).resolve().parent.parent
 
 

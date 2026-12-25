@@ -28,6 +28,7 @@ from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from rams.db import get_db
+from rams.services.opportunities import is_listing
 from rams.services.planning import _open_tasks_and_remaining, get_plan_covering, upcoming_free_minutes
 from rams.services.tasks import analyze_task_deadlines
 from rams.timeutil import today_local
@@ -696,6 +697,8 @@ def rank_student_opportunities(
     skipped_by_availability: Dict[str, int] = {AVAIL_CLOSED: 0, AVAIL_UNKNOWN: 0, AVAIL_UPCOMING: 0}
 
     for opp in opps:
+        if active_only and not is_listing(opp):
+            continue
         availability, _ = compute_application_availability(opp)
         if active_only and availability not in (AVAIL_OPEN, AVAIL_CLOSING_SOON):
             skipped_by_availability[availability] = skipped_by_availability.get(availability, 0) + 1

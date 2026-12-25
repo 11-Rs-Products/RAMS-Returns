@@ -41,6 +41,8 @@ from typing import Dict, List, Optional, Tuple
 
 from rams.db import get_db
 from rams.services.tasks import list_tasks
+from rams.services.pace import adjust, get_pace
+from rams.services.settings import get_settings
 from rams.timeutil import DAY_MINUTES, due_day_and_cutoff, due_moment, now_local
 from rams.services.availability import (
     list_recurring_schedules,
@@ -259,8 +261,9 @@ def _open_tasks_and_remaining(db_path: Optional[os.PathLike] = None) -> Tuple[Li
         done = {r["task_id"]: r["m"] for r in conn.execute(
             "SELECT task_id, SUM(duration_minutes) AS m FROM study_sessions "
             "WHERE status = 'completed' AND task_id IS NOT NULL GROUP BY task_id;")}
+    factor = get_pace(db_path)["factor"] if get_settings(db_path)["use_pace"] else 1.0
     return tasks, {
-        t["id"]: max(0, (t.get("estimated_minutes") or SESSION_DEFAULT_MINUTES) - done.get(t["id"], 0))
+        t["id"]: max(0, adjust(t.get("estimated_minutes") or SESSION_DEFAULT_MINUTES, factor) - done.get(t["id"], 0))
         for t in tasks
     }
 

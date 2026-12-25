@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('low', 'medium', 'high')),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'in_progress', 'completed')),
     estimated_minutes INTEGER CHECK (estimated_minutes IS NULL OR estimated_minutes > 0),
+    actual_minutes INTEGER,  -- what the student says it really took
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -384,4 +385,10 @@ CREATE TABLE IF NOT EXISTS team_tasks (
 CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value_json TEXT NOT NULL
+);
+
+-- Reminders already shown, so none is repeated.
+CREATE TABLE IF NOT EXISTS reminders_sent (
+    key TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

@@ -9,12 +9,11 @@ import streamlit as st
 from rams.ai.chat import DEFAULT_MODEL, RECOMMENDED_MODELS, list_available_models
 from rams.ai.nvidia import DEFAULT_NVIDIA_MODEL
 from rams.ai.runtime import list_action_log
-from rams.integrations.openshell import verify_openshell_sandbox
-from rams.integrations.status import openshell_status
+from rams.services import reminders
 from rams.services.data_export import erase_everything, export_json
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import get_configured_timezone, today_local
-from rams.ui.common import escape, header, notify
+from rams.ui.common import header, notify
 
 PROVIDERS = {"gemini": ("Google Gemini", "GEMINI_API_KEY"), "nvidia": ("NVIDIA Nemotron", "NVIDIA_API_KEY")}
 
@@ -111,33 +110,36 @@ def _activity() -> None:
                  hide_index=True, width="stretch", column_config={"When": st.column_config.DatetimeColumn(format="D MMM, HH:mm")})
 
 
-def _advanced() -> None:
-    st.markdown("**OpenShell sandbox**")
-    status = openshell_status()
-    if not status["available"]:
-        st.write("Not installed. This is optional; see `docs/OPENSHELL.md`.")
+def _reminders() -> None:
+    settings = get_settings()
+    if not reminders.supported():
+        st.write("Notifications work on macOS, and on Linux with `notify-send`. This computer has neither.")
         return
-    st.write(f"Installed ({status['version']}). Gateway {'reachable' if status['gateway_reachable'] else 'not reachable'}. RAMS itself does not run inside it.")
-    name = st.text_input("Name of an existing sandbox")
-    if st.button("Test the sandbox", disabled=not name.strip()):
-        try:
-            result = verify_openshell_sandbox(name.strip())
-        except ValueError as exc:
-            result = {"success": False, "error": str(exc)}
-        if result["success"]:
-            st.success("The sandbox ran the test command.")
+    on = st.toggle("Show reminders on this computer", settings["reminders"])
+    if on != settings["reminders"]:
+        save_settings({"reminders": on})
+        st.rerun()
+    choices = [5, 10, 15, 30]
+    lead = st.select_slider("Minutes before a study session", choices, settings["reminder_minutes"], disabled=not on)
+    if lead != settings["reminder_minutes"]:
+        save_settings({"reminder_minutes": lead})
+        st.rerun()
+    st.caption("You also get one summary a day, from 8:00, of what is due today and tomorrow. Reminders only arrive while RAMS is running.")
+    if st.button("Send a test", disabled=not on):
+        if reminders.send("Test reminder", "This is what a RAMS reminder looks like."):
+            st.write("Sent. If nothing appeared, allow notifications for Script Editor in System Settings, under Notifications.")
         else:
-            st.error(escape(result.get("error") or result.get("stderr") or "The sandbox command failed."))
+            st.error("This computer refused to show a notification.")
 
 
 def render() -> None:
     header("Settings")
-    ai, data, activity, advanced = st.tabs(["AI", "Your data", "Activity", "Advanced"])
+    ai, alerts, data, activity = st.tabs(["AI", "Reminders", "Your data", "Activity"])
     with ai:
         _ai()
+    with alerts:
+        _reminders()
     with data:
         _data()
     with activity:
         _activity()
-    with advanced:
-        _advanced()

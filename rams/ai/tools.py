@@ -198,15 +198,19 @@ def update_student_task(
     )
 
 
-def complete_student_task(task_id: int, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
+def complete_student_task(task_id: int, actual_minutes: Optional[int] = None, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Marks an existing student task as completed in the database.
 
     Args:
         task_id: The integer ID of the task to mark as completed.
+        actual_minutes: How long it really took, only if the student said so. RAMS learns their pace from it.
     """
-    from rams.services.tasks import complete_task
-    return complete_task(task_id=task_id, db_path=db_path)
+    from rams.services.tasks import complete_task, set_actual_time
+    result = complete_task(task_id=task_id, db_path=db_path)
+    if actual_minutes:
+        set_actual_time(task_id, actual_minutes, db_path=db_path)
+    return result
 
 
 def delete_student_task(task_id: int, confirmed: bool = False, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:

@@ -12,12 +12,10 @@ from typing import Any, Dict, Iterator, List, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from rams.ai.runtime import describe_turn, execute_model_tool, openai_tool_definitions
+from rams.ai.runtime import MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, openai_tool_definitions
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-nano-30b-a3b"
-
-MAX_TOOL_ROUNDS = 8
 
 
 def nvidia_config(api_key: Optional[str] = None, base_url: Optional[str] = None, model: Optional[str] = None) -> Dict[str, str]:
@@ -108,10 +106,14 @@ def generate_nvidia_response(
     messages: List[Dict[str, str]], model: Optional[str] = None, api_key: Optional[str] = None,
     system_instruction: Optional[str] = None, enable_tools: bool = True, base_url: Optional[str] = None,
     max_tool_rounds: int = MAX_TOOL_ROUNDS, turn_log: Optional[List[Dict[str, Any]]] = None,
+    think: bool = True,
 ) -> Dict[str, Any]:
+    """think=False answers much faster; meant for reading facts out of text."""
     turn_log = [] if turn_log is None else turn_log
     config = nvidia_config(api_key=api_key, base_url=base_url, model=model)
     payload = _build_payload(messages, config["model"], system_instruction, enable_tools)
+    if not think:
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
     for _ in range(max_tool_rounds + 1):
         choices = _request(payload, config).get("choices") or []
         if not choices:

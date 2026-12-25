@@ -6,16 +6,16 @@ import streamlit as st
 from rams.services import planning
 from rams.services.availability import get_daily_availability, list_recurring_schedules
 from rams.services.profile import get_profile
-from rams.services.tasks import analyze_task_deadlines, complete_task, list_tasks
+from rams.services.tasks import analyze_task_deadlines, get_task, list_tasks
 from rams.timeutil import now_local
-from rams.ui.common import duration, escape, nice_day, notify, page_link, pending_approvals, row
+from rams.ui.common import ask_time_taken, duration, escape, finish_task, nice_day, notify, page_link, pending_approvals, row
 from rams.ui.week import proposal_card
 
 
 def _setup_steps(plan) -> None:
     profile = get_profile()
     steps = [
-        (bool(list_recurring_schedules()), "Add your classes and routine", "routine"),
+        (bool(list_recurring_schedules()), "Import or add your classes and routine", "import"),
         (bool(list_tasks(status="all", limit=1)), "Add what you need to get done", "tasks"),
         (bool(plan), "Make your first week plan", "week"),
         (bool(profile["education"] and profile["skills"] and profile["interests"]), "Tell RAMS about you, for better hackathon matches", "about"),
@@ -46,8 +46,7 @@ def _do_now() -> None:
                 planning.complete_session(card["session_id"])
                 notify("Session done.")
             if card.get("task_id") and st.button("Whole task finished", type="secondary" if card["action"] == "session" else "primary"):
-                complete_task(card["task_id"])
-                notify("Task finished. Nice work.")
+                finish_task(get_task(card["task_id"]), "Task finished. Nice work.")
 
 
 def _timeline(day: str, plan) -> None:
@@ -91,6 +90,7 @@ def render() -> None:
     day = now.date().isoformat()
     st.title(f"{now:%A}, {now.day} {now:%B}")
     pending_approvals()
+    ask_time_taken()
     plan = planning.get_plan_covering(day)
 
     _do_now()
