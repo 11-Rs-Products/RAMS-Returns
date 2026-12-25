@@ -16,7 +16,7 @@ def fill(db=None):
 
     def day(n):
         return (today_local() + timedelta(days=n)).isoformat()
-    save_profile({"education": "BTech, 2nd year", "location": "India", "skills": "Python, SQL, learning React", "interests": "AI, health, climate"}, db_path=db)
+    save_profile({"name": "Asha Rao", "experience": "Built a Flask app that tracks library books, used by my hostel. Finalist in a college data quiz.", "education": "BTech, 2nd year", "location": "India", "skills": "Python, SQL, learning React", "interests": "AI, health, climate"}, db_path=db)
     for name, days, start, end, kind in [
         ("Sleep", "everyday", "23:30", "07:00", "sleep"), ("Lectures", "weekdays", "09:00", "13:00", "class"),
         ("Physics lab", "Tuesday, Thursday", "14:00", "16:00", "class"), ("Gym", "Monday, Wednesday, Friday", "17:30", "18:30", "gym"),

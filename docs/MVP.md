@@ -43,6 +43,6 @@ Voice, automatic email or WhatsApp sending, live calendar sync, team logins and 
 - 5 to 10 students use it for two weeks, and at least half replan in week two.
 
 ## After the MVP
-Done: timetable and syllabus import, reminders, learned time estimates, internships.
+Done: timetable and syllabus import, reminders, learned time estimates, internships, application and email drafts.
 
-Next: Google Calendar sync, email drafts, then voice. Scholarships need a source: Unstop lists almost none.
+Next: Google Calendar sync, then voice. Scholarships need a source: Unstop lists almost none.

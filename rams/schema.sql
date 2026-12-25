@@ -399,3 +399,16 @@ CREATE TABLE IF NOT EXISTS reminders_sent (
     key TEXT PRIMARY KEY,
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- Application notes and emails the student edits and sends themselves.
+CREATE TABLE IF NOT EXISTS drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    purpose TEXT NOT NULL DEFAULT '',   -- what the student asked for
+    opportunity_id INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (opportunity_id) REFERENCES opportunities (id) ON DELETE SET NULL
+);

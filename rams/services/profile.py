@@ -1,4 +1,4 @@
-"""The few facts eligibility and ranking depend on, editable as one form."""
+"""The few facts eligibility, ranking and drafts depend on, editable as one form."""
 from __future__ import annotations
 
 from typing import Dict
@@ -7,10 +7,12 @@ from rams.services.memory import get_memories, set_fact
 
 # field: (memory category, memory key)
 FIELDS = {
+    "name": ("profile", "name"),
     "education": ("profile", "education"),
     "location": ("profile", "current_location"),
     "skills": ("technology", "skills"),
     "interests": ("preference", "interests"),
+    "experience": ("profile", "experience"),
 }
 
 

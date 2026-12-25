@@ -9,7 +9,7 @@ from rams.services import internships, opportunities, pipeline
 from rams.services.eligibility import AVAIL_CLOSED, AVAIL_UNKNOWN, compute_application_availability
 from rams.services.profile import get_profile
 from rams.services.ranking import DEFAULT_WEIGHTS, rank_student_opportunities
-from rams.ui.common import as_date, attempt, confirm, duration, escape, header, nice_day, notify, page_link
+from rams.ui.common import as_date, attempt, confirm, duration, escape, go, header, nice_day, notify, page_link
 
 DIMENSIONS = {
     "eligibility": "Eligibility", "interest_relevance": "Your interests", "skills_match": "Your skills",
@@ -103,10 +103,17 @@ def _edit_dates(o: Dict[str, Any]) -> None:
                     "submission_deadline": finish.isoformat() if finish else None}), "Dates saved.")
 
 
+def _draft(kind: str, opportunity_id: int) -> None:
+    st.session_state["draft_kind"], st.session_state["draft_opp"] = kind, opportunity_id
+    go("drafts")
+
+
 def _actions(o: Dict[str, Any], primary: bool = True) -> None:
     with st.container(horizontal=True):
         if primary and st.button("Do I have time?", key=f"cap_{o['id']}", type="primary"):
             _capacity(o)
+        if primary and _is_internship(o) and st.button("Write a note", key=f"note_{o['id']}"):
+            _draft("application", o["id"])
         link = o["registration_url"] or o["official_source_url"] or o["source_url"]
         if link:
             st.link_button("Open page", link, icon=":material/open_in_new:")
@@ -253,7 +260,7 @@ def _tracking(rows: List[Dict[str, Any]]) -> None:
     if not rows:
         st.write("When you add an opportunity's tasks to your list, or say you have applied, you can follow its progress here.")
     for r in rows:
-        name, stage = st.columns([3, 2], vertical_alignment="center")
+        name, stage, write = st.columns([4, 2, 2], vertical_alignment="center")
         progress = f" · {r['tasks_done']} of {r['task_count']} tasks done" if r["task_count"] else ""
         applying = _is_internship(r)
         ends = r["registration_deadline"] if applying else r["submission_deadline"] or r["event_end_date"]
@@ -265,6 +272,9 @@ def _tracking(rows: List[Dict[str, Any]]) -> None:
                               format_func=lambda s, names=names: _type_name(names.get(s, s)), label_visibility="collapsed")
         if new != r["stage"]:
             notify(pipeline.set_stage(r["opportunity_id"], new)["message"])
+        sent = r["stage"] in ("registered", "in_progress")
+        if applying and (sent or r["stage"] == "interested") and write.button("Follow up" if sent else "Write a note", key=f"write_{r['opportunity_id']}"):
+            _draft("follow_up" if sent else "application", r["opportunity_id"])
 
 
 def render() -> None:

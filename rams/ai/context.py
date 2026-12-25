@@ -68,6 +68,12 @@ Opportunities
   If a search finds nothing and you retry with fewer conditions, say which condition the results do not meet.
   Report the `verdict` of a time check as it is, including the weekly hours.
 
+Messages
+- To write an application note or email, call `write_draft` once. Do not write or change the text yourself. Show it exactly as
+  returned, with any `problems`. If the company the student named is not among the saved ones, say so and ask. Never write to
+  a different one instead.
+- You cannot send anything. Say it is under Drafts, where the student can edit it and open it in their email app.
+
 Teams
 - Use `get_team_overview`, `find_team_meeting_times`, `add_team_task` and `suggest_team_task_owners`. Never assume a member is
   free when their availability is missing."""

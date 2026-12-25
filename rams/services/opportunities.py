@@ -316,9 +316,10 @@ def list_opportunities(opportunity_type: Optional[str] = None, query: Optional[s
             raise ValueError("Unsupported opportunity type filter.")
         conditions.append("opportunity_type = ?")
         params.append(opportunity_type)
-    if query and query.strip():
-        conditions.append("(LOWER(title) LIKE ? OR LOWER(COALESCE(organizer, '')) LIKE ? OR LOWER(COALESCE(description, '')) LIKE ?)")
-        params.extend([f"%{query.lower().strip()}%"] * 3)
+    # Every word must appear somewhere, so "python acme" finds the Python role at Acme.
+    for word in (query or "").lower().split():
+        conditions.append("LOWER(title || ' ' || COALESCE(organizer, '') || ' ' || COALESCE(description, '')) LIKE ?")
+        params.append(f"%{word}%")
     if platform:
         if platform == "Both platforms":
             conditions.append("platform IN ('Unstop', 'Devpost')")

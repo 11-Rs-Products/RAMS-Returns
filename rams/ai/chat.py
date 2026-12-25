@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from rams.ai.runtime import MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, model_tools
+from rams.ai.runtime import ACTIVE_AI, MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, model_tools
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -88,6 +88,7 @@ def stream_chat_response(
         Chunks of generated text.
     """
     active_provider = (provider or DEFAULT_PROVIDER).strip().lower()
+    ACTIVE_AI.set((active_provider, model, api_key or os.getenv("NVIDIA_API_KEY" if active_provider == "nvidia" else "GEMINI_API_KEY", "")))
     if active_provider == "nvidia":
         from rams.ai.nvidia import stream_nvidia_chat_response
         yield from stream_nvidia_chat_response(

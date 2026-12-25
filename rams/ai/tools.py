@@ -786,6 +786,31 @@ def set_opportunity_stage(opportunity_id: int, stage: str, db_path: Optional[os.
     return set_stage(opportunity_id, stage, db_path=db_path)
 
 
+def write_draft(kind: str, request: str, opportunity_id: Optional[int] = None, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
+    """
+    Writes an application note or email from the student's profile and saves it on the Drafts page. It does not send it.
+    `problems` lists claims RAMS could not trace to the student's facts.
+
+    Args:
+        kind: application (a note applying for a role), follow_up (after applying), question (to an organiser), or email (anything else).
+        request: What the student wants said, with every fact they gave, in their own words. Add nothing they did not say.
+        opportunity_id: ID of the saved opportunity. Needed for every kind except email.
+    """
+    from rams.ai import writer
+    from rams.ai.runtime import ACTIVE_AI
+    from rams.services import drafts
+    from rams.services.opportunities import get_opportunity
+    if kind not in drafts.KINDS:
+        raise ValueError(f"kind must be one of: {', '.join(drafts.KINDS)}.")
+    if not ACTIVE_AI.get():
+        raise ValueError("Drafts need an AI provider.")
+    provider, model, key = ACTIVE_AI.get()
+    opp = get_opportunity(opportunity_id, db_path=db_path) if opportunity_id else None
+    draft = writer.write(kind, request, opp, provider, model, key, db_path)
+    draft_id = drafts.save(kind, draft["subject"], draft["body"], request, opportunity_id, db_path)
+    return {"draft_id": draft_id, "sent": False, **draft, "problems": drafts.check(f"{draft['subject']}\n{draft['body']}", request, opp, db_path)}
+
+
 def replan_week(db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Proposes a new plan for the rest of this week after missed sessions or changed deadlines.
@@ -900,6 +925,7 @@ TOOLS_REGISTRY: Dict[str, Callable[..., Any]] = {
     "check_opportunity_capacity": check_opportunity_capacity,
     "pursue_opportunity": pursue_opportunity,
     "set_opportunity_stage": set_opportunity_stage,
+    "write_draft": write_draft,
     "replan_week": replan_week,
     "what_should_i_do_now": what_should_i_do_now,
     "get_team_overview": get_team_overview,

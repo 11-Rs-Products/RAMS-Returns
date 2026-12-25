@@ -44,17 +44,21 @@ def conflicts() -> None:
 
 
 def render() -> None:
-    header("About me", "RAMS uses this to match opportunities and personalise answers.")
+    header("About me", "RAMS uses this to match opportunities, write drafts and personalise answers.")
     conflicts()
     profile = get_profile()
     with st.form("profile"):
         a, b = st.columns(2)
         values = {
-            "education": a.text_input("Course and year", profile["education"], placeholder="BTech, 2nd year"),
-            "location": b.text_input("Country or city", profile["location"], placeholder="India"),
-            "skills": a.text_input("Skills", profile["skills"], placeholder="Python, SQL, learning React"),
-            "interests": b.text_input("Interests", profile["interests"], placeholder="AI, health, climate"),
+            "name": a.text_input("Your name", profile["name"], help="Signs your drafts."),
+            "education": b.text_input("Course and year", profile["education"], placeholder="BTech, 2nd year"),
+            "location": a.text_input("Country or city", profile["location"], placeholder="India"),
+            "skills": b.text_input("Skills", profile["skills"], placeholder="Python, SQL, learning React"),
+            "interests": a.text_input("Interests", profile["interests"], placeholder="AI, health, climate"),
         }
+        values["experience"] = st.text_area("Projects and experience", profile["experience"], height=100,
+                                            placeholder="Built a Flask app that tracks library books. Volunteered as a maths tutor for a year.",
+                                            help="RAMS uses only this, and your skills, when it drafts an application. Anything you leave out won't be mentioned.")
         if st.form_submit_button("Save", type="primary"):
             attempt(lambda: save_profile(values), "Profile saved.")
 

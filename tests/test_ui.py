@@ -12,13 +12,13 @@ from streamlit.testing.v1.element_tree import ButtonGroup
 
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
-from rams.services import memory, opportunities, pipeline, planning, tasks
+from rams.services import drafts, memory, opportunities, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import today_local
 
-PAGES = ["today", "chat", "tasks", "week", "routine", "import_page", "opportunities", "team", "about", "settings"]
+PAGES = ["today", "chat", "tasks", "week", "routine", "import_page", "opportunities", "drafts", "team", "about", "settings"]
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -127,11 +127,27 @@ class PageTests(unittest.TestCase):
         self.check(self.button(page, "Track this application").click().run())
         row = next(r for r in pipeline.get_pipeline() if r["opportunity_id"] == chosen)
         self.assertEqual((row["stage"], row["task_count"]), ("registered", 0))
-        self.assertIn("Python Developer Internship", " ".join(m.value for m in self.open("opportunities").markdown))
+        page = self.open("opportunities")
+        self.assertIn("Python Developer Internship", " ".join(m.value for m in page.markdown))
+        self.check(self.button(page, "Follow up").click().run())
+        self.assertEqual((page.session_state["draft_kind"], page.session_state["draft_opp"]), ("follow_up", chosen))
+
+    def test_write_edit_and_delete_a_draft(self):
+        fill()
+        page = self.open("drafts")
+        with patch.dict("os.environ", {"GEMINI_API_KEY": "test"}), \
+                patch("rams.ui.drafts.write", return_value={"subject": "Hello", "body": "I won 9 medals."}) as write:
+            page = self.check(self.button(page, "Write a draft").click().run())
+        self.assertEqual(write.call_args[0][0], "application")
+        saved = drafts.list_drafts()[0]
+        self.assertIn("9", " ".join(m.value for m in page.markdown if "Check these figures" in m.value))
+        self.check(page.text_area(key=f"db_{saved['id']}").input("I know Python.").run())
+        self.assertEqual(drafts.list_drafts()[0]["body"], "I know Python.")
+        self.assertIsNotNone(page.button(key=f"dd_{saved['id']}"))
 
     def test_profile_form_saves(self):
         page = self.open("about")
-        page.text_input[0].input("MSc, 1st year")
+        next(t for t in page.text_input if t.label == "Course and year").input("MSc, 1st year")
         self.check(self.button(page, "Save").click().run())
         self.assertEqual(get_profile()["education"], "MSc, 1st year")
 

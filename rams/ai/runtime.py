@@ -13,8 +13,9 @@ import json
 import logging
 import sqlite3
 import typing
+from contextvars import ContextVar
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from rams.db import get_db
 
@@ -26,6 +27,8 @@ CONFIRM_TOOLS = {
     "remove_study_session", "pursue_opportunity",
 }
 
+# (provider, model, key) of the chat that is running, for tools that need the AI themselves.
+ACTIVE_AI: ContextVar[Optional[Tuple[str, Optional[str], str]]] = ContextVar("active_ai", default=None)
 MAX_TOOL_ROUNDS = 8  # model replies that may ask for tools before RAMS stops the turn
 
 
@@ -71,7 +74,8 @@ def _outcome(response: Dict[str, Any]) -> tuple:
 
 def execute_model_tool(name: str, args: Dict[str, Any], turn_log: Optional[List[Dict[str, Any]]] = None,
                        db_path=None) -> Dict[str, Any]:
-    args = {k: v for k, v in (args or {}).items() if k not in HIDDEN_PARAMS}
+    # NVIDIA sometimes writes a missing value as the word "None".
+    args = {k: v for k, v in (args or {}).items() if k not in HIDDEN_PARAMS and v not in ("None", "null")}
     response = _run(name, args, db_path)
     result = response.get("result")
     if name in CONFIRM_TOOLS and response.get("success") and isinstance(result, dict) and result.get("confirmation_required"):

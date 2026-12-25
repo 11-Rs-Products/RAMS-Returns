@@ -25,6 +25,7 @@ where the UI and the chat both get it and tests can reach it.
 | `pace` | Real time against estimates. Used by planning when the student turns it on |
 | `eligibility`, `ranking` | Rule-based checks and a 100-point score with reasons |
 | `pipeline` | "Do I have time?", an opportunity's tasks and its stage |
+| `drafts` | Notes and emails: what may be said, a check for untraceable claims, the signature. `rams/ai/writer.py` writes them. Nothing sends |
 | `teams` | Members, shared free time, owners, overload |
 | `memory`, `profile` | Facts about the student, with history and conflicts |
 | `conversations`, `settings`, `data_export`, `calendar_export` | Storage and export |
@@ -73,5 +74,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships and `test_assist.py` import,
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts and `test_assist.py` import,
 reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

@@ -6,7 +6,7 @@ import streamlit as st
 
 from rams.db import init_db
 from rams.services import reminders
-from rams.ui import about, chat, common, import_page, opportunities, routine, settings, tasks, team, today, week
+from rams.ui import about, chat, common, drafts, import_page, opportunities, routine, settings, tasks, team, today, week
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -31,6 +31,7 @@ PAGES = {
     ],
     "Grow": [
         ("opportunities", opportunities, "Opportunities", "emoji_events"),
+        ("drafts", drafts, "Drafts", "edit_note"),
         ("team", team, "Team", "group"),
     ],
     "RAMS": [

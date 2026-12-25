@@ -40,6 +40,12 @@ def page_link(name: str, label: str, icon: str = "arrow_forward") -> None:
         st.page_link(page, label=label, icon=f":material/{icon}:")
 
 
+def go(name: str) -> None:
+    page = st.session_state.get("_pages", {}).get(name)
+    if page:
+        st.switch_page(page)
+
+
 def header(title: str, caption: str = "") -> None:
     st.title(title)
     if caption:

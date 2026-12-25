@@ -41,6 +41,7 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | **Routine** | Enter classes, sleep, gym and appointments |
 | **Import** | Read a timetable photo, syllabus PDF or calendar file into your routine and tasks |
 | **Opportunities** | Find hackathons and internships that are still open, see how well they match, check "Do I have time?" and track applications |
+| **Drafts** | Application notes, follow-ups and emails written from your profile. You check, edit and send them |
 | **Team** | Share out work, spot overload, find meeting times |
 | **About me** | See and correct everything RAMS knows about you |
 | **Settings** | Choose the AI, set reminders, export or erase your data, see what RAMS did |
@@ -52,6 +53,8 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 - A new plan is a proposal until you accept it.
 - When you chat, your message goes to the AI provider you chose. Unless you turn it off in Settings, your
   tasks, schedule and profile go with it. API keys stay in `.env` and are never saved in the database.
+- RAMS never sends email. It points out claims in a draft that it can't find in your profile, but it can miss some, so read every draft.
+  Writing one sends your profile, the listing and your request to the AI provider you chose.
 - Hackathon and internship details come from the public listings of Unstop and Devpost. Check them on the official page before you rely on them.
 - RAMS warns when an internship's text asks for a fee, but it cannot tell whether a company is genuine. Look it up before you share documents or money.
 - Pictures, PDFs and text you import are read by Google Gemini, or by NVIDIA for text if you have no Gemini key. Calendar files are
