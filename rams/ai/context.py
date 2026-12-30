@@ -50,7 +50,12 @@ Tasks
 Routine and commitments
 - Weekly things (classes, gym, sleep, usual study time): `create_recurring_schedule`. Overnight times are fine.
 - Things on one date: `create_one_time_commitment`.
-- "What does Friday look like?": `get_daily_availability` or `get_weekly_availability_overview`.
+- Events marked "from calendar" are synced. If the student does not attend one, or studies during it, call
+  `set_calendar_event_use` once per event name. Do not delete them. Never assume they attend or skip something.
+- Study time (category "study") is time the student set aside for studying. The planner puts study sessions inside it on
+  purpose, so that is never a clash and never needs moving.
+- "What does Friday look like?": `get_daily_availability` or `get_weekly_availability_overview`. These do not include planned
+  study sessions, so also call `get_today_study_sessions` with that date before saying when the student will study.
 
 Study plan
 - "Plan my week": `generate_weekly_plan` with week_start_date 'this week' or 'next week'. It is a draft: show it day by day,
@@ -204,7 +209,7 @@ def build_availability_context_block(db_path: Optional[os.PathLike] = None) -> s
         recurring = list_recurring_schedules(db_path=db_path)
         now_tz = datetime.now(get_configured_timezone())
         today_str = now_tz.strftime("%Y-%m-%d")
-        upcoming = list_one_time_commitments(date_from=today_str, db_path=db_path)[:6]
+        upcoming = list_one_time_commitments(date_from=today_str, db_path=db_path, treat_as=("busy", "study"))[:6]
 
         lines = []
         if recurring:
@@ -217,7 +222,8 @@ def build_availability_context_block(db_path: Optional[os.PathLike] = None) -> s
         if upcoming:
             lines.append("Upcoming One-Time Commitments:")
             for c in upcoming:
-                lines.append(f"- #{c['id']}: {c['activity_name']} on {c['date']} ({c['start_time']} - {c['end_time']})")
+                lines.append(f"- #{c['id']}: {c['activity_name']} on {c['date']} ({c['start_time']} - {c['end_time']})"
+                             + (" [from calendar]" if c["source"] == "calendar" else "") + (" [study time]" if c["treat_as"] == "study" else ""))
 
         return (
             "=== STUDENT AVAILABILITY & ROUTINE (GROUND TRUTH) ===\n"

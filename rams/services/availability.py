@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import datetime, date, timezone, timedelta
-from typing import Dict, List, Optional, Any, Union
+from typing import Dict, List, Optional, Any, Tuple, Union
 
 from rams.db import get_db
 from rams.timeutil import get_configured_timezone
@@ -505,10 +505,12 @@ def list_one_time_commitments(
     date_to: Optional[str] = None,
     target_date: Optional[str] = None,
     db_path: Optional[os.PathLike] = None,
+    treat_as: Tuple[str, ...] = ("busy",),
 ) -> List[Dict[str, Any]]:
     """
     Lists one-time commitments ordered chronologically by date and start time.
-    Can filter by specific date or date range.
+    Can filter by specific date or date range. Calendar events the student ignores, or
+    uses as study time, are left out unless `treat_as` asks for them.
     """
     conditions = []
     params: List[Any] = []
@@ -527,8 +529,12 @@ def list_one_time_commitments(
             conditions.append("date <= ?")
             params.append(parsed_to)
 
-    where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    sql = f"SELECT * FROM one_time_commitments {where_clause} ORDER BY date ASC, start_time ASC;"
+    meaning = "COALESCE(k.treat_as, 'busy')"
+    conditions.append(f"{meaning} IN ({', '.join('?' * len(treat_as))})")
+    params.extend(treat_as)
+    sql = (f"SELECT c.*, {meaning} AS treat_as FROM one_time_commitments c "
+           "LEFT JOIN calendar_choices k ON c.source = 'calendar' AND k.name = c.activity_name "
+           f"WHERE {' AND '.join(conditions)} ORDER BY date ASC, start_time ASC;")
 
     with get_db(db_path) as conn:
         rows = conn.execute(sql, params).fetchall()
@@ -559,7 +565,7 @@ def update_one_time_commitment(
     if not existing:
         raise ValueError(f"One-time commitment #{commitment_id} not found.")
     if existing["source"] == "calendar":
-        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there and RAMS will follow.")
+        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there, or choose under Settings, Calendar whether RAMS plans around it.")
 
     new_title = activity_name.strip() if activity_name is not None else existing["activity_name"]
     if not new_title:
@@ -600,7 +606,7 @@ def delete_one_time_commitment(
     if not existing:
         raise ValueError(f"One-time commitment #{commitment_id} not found.")
     if existing["source"] == "calendar":
-        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there and RAMS will follow.")
+        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there, or choose under Settings, Calendar whether RAMS plans around it.")
 
     if not confirmed:
         return {
@@ -674,7 +680,7 @@ def get_daily_availability(
     # 2. Fetch one-time commitments if target is a concrete date
     commitments = []
     if is_date:
-        commitments = list_one_time_commitments(target_date=date_str, db_path=db_path)
+        commitments = list_one_time_commitments(target_date=date_str, db_path=db_path, treat_as=("busy", "study"))
 
     # 3. Combine into chronological events
     events = []
@@ -693,12 +699,15 @@ def get_daily_availability(
             "type": "one_time",
             "id": c["id"],
             "title": c["activity_name"],
-            "category": "one_time_commitment",
+            "category": "study" if c["treat_as"] == "study" else "one_time_commitment",
             "start_time": c["start_time"],
             "end_time": c["end_time"],
             "description": c.get("description"),
         })
 
+    for e in events:
+        if e["category"] == "study":
+            e["note"] = "Hours set aside for studying. Planned study sessions belong inside, so they do not overlap or clash with this."
     events.sort(key=lambda e: (e["start_time"], e["end_time"]))
 
     # 4. Calculate busy time and free blocks (assuming active day 07:00 to 23:00)

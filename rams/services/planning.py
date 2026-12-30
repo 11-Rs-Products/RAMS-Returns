@@ -136,6 +136,17 @@ def _get_blocked_for_date(
     return blocked
 
 
+def _time_use(date_from: str, date_to: str, db_path: Optional[os.PathLike] = None) -> Dict:
+    """What fills the student's time: things to plan around, and hours they set aside for study."""
+    routine = list_recurring_schedules(db_path=db_path)
+    events = list_one_time_commitments(date_from=date_from, date_to=date_to, db_path=db_path, treat_as=("busy", "study"))
+    return {
+        "recurring": [r for r in routine if r["category"] != "study"],
+        "commitments": [c for c in events if c["treat_as"] == "busy"],
+        "study_time": ([r for r in routine if r["category"] == "study"], [c for c in events if c["treat_as"] == "study"]),
+    }
+
+
 def _task_urgency_key(task: Dict, now: datetime, deadline_first: bool = False) -> Tuple:
     """Sort key: overdue, due within a day, due within a week, later, undated."""
     prio_w  = PRIORITY_WEIGHT.get(task.get("priority", "medium"), 1)
@@ -167,10 +178,12 @@ def _allocate(
     day_end: int = DAY_END_HOUR * 60,
     fixed: Optional[List[Dict]] = None,
     used_today: int = 0,
+    study_time: Tuple[List[Dict], List[Dict]] = ((), ()),
 ) -> Tuple[List[Dict], int, Dict[int, int]]:
     """
     Pure scheduler: no database access, so it can also answer "what if" questions.
     `tasks` must already be in the order they should be placed.
+    Each day, the hours in `study_time` are filled before any other free time.
     Returns (sessions, available minutes, minutes still unplaced per task).
     """
     left = dict(remaining)
@@ -192,7 +205,8 @@ def _allocate(
         for f in day_fixed:
             blocked.append((_hhmm_to_min(f["start_time"]) - break_minutes, _hhmm_to_min(f["end_time"]) + break_minutes))
             used += f["duration_minutes"]
-        free = [list(w) for w in _free_windows(blocked, first_minute, day_end, 1)]
+        free = _free_windows(blocked, first_minute, day_end, 1)
+        study_hours = _merge_intervals(_get_blocked_for_date(day_str, *study_time))
         usable = sum(e - s for s, e in free if e - s >= session_min)
         available += max(0, min(usable, max_day_minutes - used))
 
@@ -209,14 +223,14 @@ def _allocate(
                     continue
                 if due_date == current:
                     limit = cutoff
-            i = 0
-            while left[tid] > 0 and i < len(free):
-                begin, end = free[i]
-                room = min(min(end, limit) - begin, max_day_minutes - used, session_max)
+            while left[tid] > 0:
+                chosen = [(max(b, s), min(e, x)) for b, x in study_hours for s, e in free if max(b, s) < min(e, x)]
                 # A short task needs only its own length; it must not consume the window otherwise.
-                if room < min(session_min, left[tid]):
-                    i += 1
-                    continue
+                need = min(session_min, left[tid])
+                begin, room = next(((b, r) for b, e in chosen + free
+                                    if (r := min(min(e, limit) - b, max_day_minutes - used, session_max)) >= need), (0, 0))
+                if not room:
+                    break
                 length = min(left[tid], room)
                 leftover = left[tid] - length
                 if 0 < leftover < session_min and length - (session_min - leftover) >= session_min:
@@ -235,9 +249,8 @@ def _allocate(
                 })
                 left[tid] -= length
                 used += length
-                free[i][0] = begin + length + break_minutes
-                if free[i][0] >= end:
-                    free.pop(i)
+                gap = (begin - break_minutes, begin + length + break_minutes)
+                free = [(s, e) for a, b in free for s, e in ((a, min(b, gap[0])), (max(a, gap[1]), b)) if s < e]
     return sessions, available, left
 
 
@@ -579,11 +592,11 @@ def move_session(
     if norm_start >= norm_end:
         raise ValueError(f"Start time ({norm_start}) must be before end time ({norm_end}).")
     duration = _hhmm_to_min(norm_end) - _hhmm_to_min(norm_start)
+    time_use = _time_use(norm_date, norm_date, db_path)
     clashes = [
         f"{_min_to_hhmm(b)}-{_min_to_hhmm(e)}"
         for b, e in _get_blocked_for_date(
-            norm_date, list_recurring_schedules(db_path=db_path),
-            list_one_time_commitments(date_from=norm_date, date_to=norm_date, db_path=db_path))
+            norm_date, time_use["recurring"], time_use["commitments"])
         if max(b, _hhmm_to_min(norm_start)) < min(e, _hhmm_to_min(norm_end))
     ]
     if clashes:
@@ -678,9 +691,7 @@ def generate_weekly_plan(
 
     placed, total_available_minutes, task_remaining = _best_allocation(
         schedulable_tasks, task_remaining, ws, 7, now,
-        recurring=list_recurring_schedules(db_path=db_path),
-        commitments=list_one_time_commitments(
-            date_from=week_start_str, date_to=week_end_str, db_path=db_path),
+        **_time_use(week_start_str, week_end_str, db_path),
         session_max=session_max_minutes,
         session_min=session_min_minutes,
         break_minutes=break_minutes,
@@ -828,13 +839,12 @@ def what_now(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = No
     """The single most useful thing to do right now, and why."""
     now = now or now_local()
     today, minute = now.date().isoformat(), now.hour * 60 + now.minute
-    recurring = list_recurring_schedules(db_path=db_path)
-    commitments = list_one_time_commitments(date_from=today, date_to=today, db_path=db_path)
-    blocked = _merge_intervals(_get_blocked_for_date(today, recurring, commitments))
+    time_use = _time_use(today, today, db_path)
+    blocked = _merge_intervals(_get_blocked_for_date(today, time_use["recurring"], time_use["commitments"]))
     for begin, end in blocked:
         if begin <= minute < end:
             events = get_daily_availability(today, db_path=db_path)["events"]
-            current = [e["title"] for e in events if _hhmm_to_min(e["start_time"]) <= minute < _hhmm_to_min(e["end_time"])]
+            current = [e["title"] for e in events if e["category"] != "study" and _hhmm_to_min(e["start_time"]) <= minute < _hhmm_to_min(e["end_time"])]
             return {"action": "busy", "until": _min_to_hhmm(end),
                     "reason": f"{' and '.join(current) or 'Something in your calendar'}. Next free at {_min_to_hhmm(end)}."}
 
@@ -872,13 +882,11 @@ def what_now(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = No
 
 def upcoming_free_minutes(days: int = 7, db_path: Optional[os.PathLike] = None, now: Optional[datetime] = None) -> Optional[int]:
     """Study time available over the next `days`, or None when no routine has been entered."""
-    recurring = list_recurring_schedules(db_path=db_path)
-    if not recurring:
+    if not list_recurring_schedules(db_path=db_path):
         return None
     now = now or now_local()
     end = now.date() + timedelta(days=days - 1)
-    commitments = list_one_time_commitments(date_from=now.date().isoformat(), date_to=end.isoformat(), db_path=db_path)
-    return _allocate([], {}, now.date(), days, now, recurring, commitments)[1]
+    return _allocate([], {}, now.date(), days, now, **_time_use(now.date().isoformat(), end.isoformat(), db_path))[1]
 
 
 def simulate_extra_work(extra_tasks: List[Dict], end: date, db_path: Optional[os.PathLike] = None,
@@ -889,8 +897,7 @@ def simulate_extra_work(extra_tasks: List[Dict], end: date, db_path: Optional[os
     days = max(1, (end - start).days + 1)
     tasks, remaining = _open_tasks_and_remaining(db_path)
     options = dict(
-        recurring=list_recurring_schedules(db_path=db_path),
-        commitments=list_one_time_commitments(date_from=start.isoformat(), date_to=end.isoformat(), db_path=db_path),
+        **_time_use(start.isoformat(), end.isoformat(), db_path),
         used_today=_completed_minutes_on(start.isoformat(), db_path),
     )
     extras = [{**t, "id": -(i + 1), "status": "pending"} for i, t in enumerate(extra_tasks)]
@@ -914,7 +921,7 @@ def simulate_extra_work(extra_tasks: List[Dict], end: date, db_path: Optional[os
         "already_short": [{"task_id": t["id"], "title": t["title"], "minutes_short": before[t["id"]]}
                           for t in tasks if due_inside(t) and before[t["id"]] > 0],
         "extra_unplaced_minutes": sum(after[t["id"]] for t in extras),
-        "has_routine": bool(options["recurring"]),
+        "has_routine": bool(options["recurring"] or options["study_time"][0]),
         "sessions": [s for s in sessions if s["task_id"] < 0],
     }
 

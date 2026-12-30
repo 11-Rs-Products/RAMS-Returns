@@ -4,8 +4,10 @@ The link works like a password. It lives in .env, and never in the database, an 
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -20,6 +22,7 @@ from dateutil.rrule import rrulestr
 from dotenv import set_key, unset_key
 
 from rams.db import get_db
+from rams.services.availability import list_one_time_commitments
 from rams.services.importer import event_fields, event_name, length, local, moment, stamp
 from rams.timeutil import today_local
 
@@ -29,6 +32,7 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 DAYS_AHEAD = 60
 EVERY_MINUTES = 15
 MAX_BYTES = 20_000_000
+TREATMENTS = ("busy", "study", "ignore")
 _started = threading.Lock()
 _syncing = threading.Lock()
 
@@ -53,26 +57,49 @@ def check_link(link: str) -> str:
     return link
 
 
+def _id(link: str) -> str:
+    """A fingerprint, so the database can tell calendars apart without holding the link."""
+    return hashlib.sha256(link.encode()).hexdigest()[:16]
+
+
+def _remember(wanted: List[str]) -> None:
+    ENV_FILE.touch(mode=0o600, exist_ok=True)
+    if wanted:
+        set_key(str(ENV_FILE), VARIABLE, " ".join(wanted))
+        os.environ[VARIABLE] = " ".join(wanted)
+    else:
+        if VARIABLE in ENV_FILE.read_text(encoding="utf-8"):
+            unset_key(str(ENV_FILE), VARIABLE)
+        os.environ.pop(VARIABLE, None)
+
+
 def connect(link: str, db_path=None) -> Dict[str, Any]:
     """Tries the link first, and remembers it only if it works."""
     link = check_link(link)
     _read(link)
-    wanted = " ".join(dict.fromkeys(links() + [link]))
-    ENV_FILE.touch(mode=0o600, exist_ok=True)
-    set_key(str(ENV_FILE), VARIABLE, wanted)
-    os.environ[VARIABLE] = wanted
+    with _syncing:
+        _remember(list(dict.fromkeys(links() + [link])))
     return sync(db_path)
 
 
-def disconnect(db_path=None) -> None:
-    """Forgets the links and removes the events that came from them."""
+def remove(calendar_id: str, db_path=None) -> Dict[str, Any]:
+    """Forgets one calendar and its events. The others stay."""
     with _syncing:
-        if ENV_FILE.exists() and VARIABLE in ENV_FILE.read_text(encoding="utf-8"):
-            unset_key(str(ENV_FILE), VARIABLE)
-        os.environ.pop(VARIABLE, None)
+        _remember([link for link in links() if _id(link) != calendar_id])
+        with get_db(db_path) as conn:
+            conn.execute("DELETE FROM one_time_commitments WHERE source = 'calendar' AND origin = ?;", (calendar_id,))
+    return sync(db_path)  # an event that is also in another calendar comes back
+
+
+def disconnect(db_path=None) -> None:
+    """Forgets every link, the events that came from them, and what was chosen for those events."""
+    with _syncing:
+        if links() or ENV_FILE.exists():
+            _remember([])
         with get_db(db_path) as conn:
             conn.execute("DELETE FROM one_time_commitments WHERE source = 'calendar';")
-            conn.execute("DELETE FROM calendar_sync;")
+            conn.execute("DELETE FROM calendars;")
+            conn.execute("DELETE FROM calendar_choices;")
 
 
 class _HttpsOnly(HTTPRedirectHandler):
@@ -198,48 +225,97 @@ def _pieces(name: str, begin: datetime, end: datetime, first: date, last: date) 
 
 # ── Syncing ─────────────────────────────────────────────────────────────
 
+def _name(text: str) -> str:
+    found = re.search(r"^X-WR-CALNAME:(.+)$", text[:5000], re.M)
+    return found.group(1).strip().replace("\\,", ",").replace("\\;", ";")[:100] if found else "Calendar"
+
+
 def sync(db_path=None) -> Dict[str, Any]:
-    """Makes RAMS match the calendar. If any link cannot be read, what was there before stays."""
+    """Makes RAMS match the calendars. One that cannot be read keeps the events it had, and does not hold up the others."""
     with _syncing:
         first = today_local()
-        found: Set[Event] = set()
-        whole_days = 0
-        try:
-            for link in links():
-                events, left_out = read_events(_read(link), first, first + timedelta(days=DAYS_AHEAD))
-                found |= events
-                whole_days += left_out
-        except ValueError as exc:
-            with get_db(db_path) as conn:
-                conn.execute("INSERT INTO calendar_sync (id, error) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET error = excluded.error;", (str(exc),))
-            raise
+        read: Dict[str, Tuple[str, Set[Event], int]] = {}
+        failed: Dict[str, str] = {}
+        for link in links():
+            try:
+                text = _read(link)
+                read[_id(link)] = (_name(text), *read_events(text, first, first + timedelta(days=DAYS_AHEAD)))
+            except ValueError as exc:
+                failed[_id(link)] = str(exc)
         with get_db(db_path) as conn:
-            rows = conn.execute("SELECT id, activity_name, date, start_time, end_time, source FROM one_time_commitments;").fetchall()
+            rows = conn.execute("SELECT id, activity_name, date, start_time, end_time, source, origin FROM one_time_commitments;").fetchall()
             typed = {(r["activity_name"].lower(), r["date"], r["start_time"]) for r in rows if r["source"] != "calendar"}
-            wanted = {e for e in found if (e[0].lower(), e[1], e[2]) not in typed}
-            have = {tuple(r)[1:5]: r["id"] for r in rows if r["source"] == "calendar"}
-            conn.executemany("DELETE FROM one_time_commitments WHERE id = ?;", [(i,) for e, i in have.items() if e not in wanted])
-            conn.executemany("INSERT INTO one_time_commitments (activity_name, date, start_time, end_time, source) VALUES (?, ?, ?, ?, 'calendar');",
-                             sorted(wanted - set(have)))
+            have = {tuple(r)[1:5]: r for r in rows if r["source"] == "calendar"}
+            wanted: Dict[Event, Optional[str]] = {}
+            for calendar_id, (_, events, _) in read.items():
+                for e in events:
+                    if (e[0].lower(), e[1], e[2]) not in typed:
+                        wanted.setdefault(e, calendar_id)
+            for e, r in have.items():
+                if failed and (r["origin"] is None or r["origin"] in failed):
+                    wanted.setdefault(e, r["origin"])
+            new = sorted(set(wanted) - set(have))
+            gone = [(r["id"],) for e, r in have.items() if e not in wanted]
+            conn.executemany("DELETE FROM one_time_commitments WHERE id = ?;", gone)
+            conn.executemany("UPDATE one_time_commitments SET origin = ? WHERE id = ?;",
+                             [(wanted[e], r["id"]) for e, r in have.items() if e in wanted and wanted[e] != r["origin"]])
+            conn.executemany("INSERT INTO one_time_commitments (activity_name, date, start_time, end_time, source, origin) VALUES (?, ?, ?, ?, 'calendar', ?);",
+                             [(*e, wanted[e]) for e in new])
+            known = [*read, *failed]
+            conn.execute(f"DELETE FROM calendars WHERE id NOT IN ({', '.join('?' * len(known))});", known)
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            conn.execute("INSERT INTO calendar_sync (id, synced_at, events, whole_days, error) VALUES (1, ?, ?, ?, NULL) ON CONFLICT (id) DO UPDATE SET "
-                         "synced_at = excluded.synced_at, events = excluded.events, whole_days = excluded.whole_days, error = NULL;", (now, len(wanted), whole_days))
-        return {"events": len(wanted), "added": len(wanted - set(have)), "removed": len(set(have) - wanted), "whole_days": whole_days}
+            conn.executemany("INSERT OR REPLACE INTO calendars (id, name, synced_at, events, whole_days, error) VALUES (?, ?, ?, ?, ?, NULL);",
+                             [(i, name, now, len(events), whole_days) for i, (name, events, whole_days) in read.items()])
+            conn.executemany("INSERT INTO calendars (id, error) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET error = excluded.error;", list(failed.items()))
+        return {"events": len(wanted), "added": len(new), "removed": len(gone), "errors": list(failed.values())}
 
 
-def status(db_path=None) -> Optional[Dict[str, Any]]:
+def status(db_path=None) -> List[Dict[str, Any]]:
+    """The connected calendars, in the order they were added."""
     with get_db(db_path) as conn:
-        row = conn.execute("SELECT * FROM calendar_sync WHERE id = 1;").fetchone()
-    return dict(row) if row else None
+        rows = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM calendars;")}
+    blank = {"name": "Calendar", "synced_at": None, "events": 0, "whole_days": 0, "error": None}
+    return [rows.get(_id(link), {**blank, "id": _id(link)}) for link in links()]
+
+
+# ── What events mean to the student ─────────────────────────────────────
+
+def upcoming(db_path=None) -> List[Dict[str, Any]]:
+    """Calendar events by name: how often each comes up, when it is next, and how RAMS treats it."""
+    grouped: Dict[str, Dict[str, Any]] = {}
+    for c in list_one_time_commitments(date_from=today_local().isoformat(), db_path=db_path, treat_as=TREATMENTS):
+        if c["source"] == "calendar":
+            entry = grouped.setdefault(c["activity_name"].lower(), {**{k: c[k] for k in ("date", "start_time", "end_time", "treat_as")}, "name": c["activity_name"], "times": 0})
+            entry["times"] += 1
+    return list(grouped.values())
+
+
+def choose(name: str, treat_as: str, db_path=None) -> Dict[str, Any]:
+    """Sets how RAMS treats every calendar event with this name: 'busy', 'study' or 'ignore'."""
+    if treat_as not in TREATMENTS:
+        raise ValueError(f"Choose one of {', '.join(TREATMENTS)}.")
+    events = upcoming(db_path)
+    wanted = name.strip().lower()
+    matches = [e for e in events if e["name"].lower() == wanted] or [e for e in events if wanted and all(w in e["name"].lower() for w in wanted.split())]
+    if not matches:
+        raise ValueError(f"No calendar event is called '{name}'. Coming up: {', '.join(e['name'] for e in events[:15]) or 'nothing'}.")
+    if len(matches) > 1:
+        raise ValueError(f"Several calendar events match '{name}': {', '.join(e['name'] for e in matches[:15])}. Choose them one at a time.")
+    found = matches[0]["name"]
+    with get_db(db_path) as conn:
+        if treat_as == "busy":
+            conn.execute("DELETE FROM calendar_choices WHERE name = ?;", (found,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO calendar_choices (name, treat_as) VALUES (?, ?);", (found, treat_as))
+    return {**matches[0], "treat_as": treat_as}
 
 
 def _loop() -> None:
     while True:
         if links():
             try:
-                sync()
-            except ValueError as exc:
-                logger.warning("Calendar sync: %s", exc)
+                for problem in sync()["errors"]:
+                    logger.warning("Calendar sync: %s", problem)
             except Exception as exc:  # the type only: a message could contain the link
                 logger.error("Calendar sync failed (%s)", type(exc).__name__)
         time.sleep(EVERY_MINUTES * 60)

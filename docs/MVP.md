@@ -19,7 +19,7 @@
 | Opportunities | Unstop and Devpost discovery, eligibility, ranking, capacity check, pipeline stages |
 | Teams | Members, weekly availability, shared windows, task owners, dependencies, overload |
 | Trust | Confirm button for destructive or bulk actions, action log, no false success messages |
-| Calendar | `.ics` export, and reading Google, Apple or Outlook calendars through a private link |
+| Calendar | `.ics` export, and reading Google, Apple or Outlook calendars through a private link (optional). The student chooses which events to plan around, study during or ignore |
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now

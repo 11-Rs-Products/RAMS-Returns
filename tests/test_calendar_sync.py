@@ -109,7 +109,7 @@ class SyncTests(unittest.TestCase):
         availability.create_one_time_commitment("Typed by me", self.day.isoformat(), "15:00", "16:00")
         self.assertEqual(calendar_sync.connect(LINK)["added"], 1)
         self.assertEqual(self.names(), ["Dentist", "Typed by me"])
-        self.assertEqual(calendar_sync.sync(), {"events": 1, "added": 0, "removed": 0, "whole_days": 0})
+        self.assertEqual(calendar_sync.sync(), {"events": 1, "added": 0, "removed": 0, "errors": []})
         self.page = self.busy("Dentist", "1200", "1300")
         calendar_sync.sync()
         self.assertEqual([c["start_time"] for c in availability.list_one_time_commitments()], ["12:00", "15:00"])
@@ -124,18 +124,104 @@ class SyncTests(unittest.TestCase):
         self.assertNotIn("s3cret", export_json())
         for problem in (HTTPError(LINK, 404, "Not found", {}, None), HTTPError(LINK, 500, "Oops", {}, None), URLError(f"no route to {LINK}")):
             self.page = problem
+            self.assertEqual(len(calendar_sync.sync()["errors"]), 1)
+            self.assertNotIn("s3cret", str(calendar_sync.status()) + export_json())
             with self.assertRaises(ValueError) as caught:
-                calendar_sync.sync()
+                calendar_sync._read(LINK)
             self.assertNotIn("s3cret", str(caught.exception))
             self.assertIsNone(caught.exception.__cause__)
 
     def test_a_failed_sync_keeps_what_was_there(self):
         calendar_sync.connect(LINK)
         self.page = URLError("offline")
-        with self.assertRaises(ValueError):
-            calendar_sync.sync()
+        calendar_sync.sync()
         self.assertEqual(self.names(), ["Dentist"])
-        self.assertIn("could not be reached", calendar_sync.status()["error"])
+        self.assertIn("could not be reached", calendar_sync.status()[0]["error"])
+        self.page = self.busy("Dentist", "1000", "1100")
+        calendar_sync.sync()
+        self.assertIsNone(calendar_sync.status()[0]["error"])
+
+    def two_calendars(self):
+        hours = f":{self.day:%Y%m%d}T100000", f":{self.day:%Y%m%d}T110000"
+        self.pages = {LINK: calendar(event("Shared", *hours), event("Meeting", *hours)),
+                      "https://example.com/college.ics": calendar(event("Shared", *hours), event("DBMS Live Session", *hours), event("MAD Live Session", *hours))}
+        fetch = patch.object(calendar_sync, "_fetch", side_effect=self.fetch_one)
+        fetch.start()
+        self.addCleanup(fetch.stop)
+        for link in self.pages:
+            calendar_sync.connect(link)
+
+    def fetch_one(self, link):
+        if self.pages[link] is None:
+            raise URLError("offline")
+        return self.pages[link].replace("BEGIN:VCALENDAR\r\n", f"BEGIN:VCALENDAR\r\nX-WR-CALNAME:{'College' if 'college' in link else 'Mine'}\r\n").encode()
+
+    def test_calendars_are_independent(self):
+        self.two_calendars()
+        self.assertEqual([(c["name"], c["events"]) for c in calendar_sync.status()], [("Mine", 2), ("College", 3)])
+        self.assertEqual(sorted(self.names()), ["DBMS Live Session", "MAD Live Session", "Meeting", "Shared"])
+        # One calendar going away must not freeze the other.
+        self.pages["https://example.com/college.ics"] = None
+        self.pages[LINK] = self.busy("New meeting", "1500", "1600")
+        self.assertEqual(len(calendar_sync.sync()["errors"]), 1)
+        self.assertEqual(sorted(self.names()), ["DBMS Live Session", "MAD Live Session", "New meeting"])
+
+    def test_remove_one_calendar(self):
+        self.two_calendars()
+        calendar_sync.remove(calendar_sync.status()[0]["id"])
+        self.assertEqual(sorted(self.names()), ["DBMS Live Session", "MAD Live Session", "Shared"])
+        self.assertEqual([c["name"] for c in calendar_sync.status()], ["College"])
+        self.assertNotIn("s3cret", self.env.read_text())
+        calendar_sync.remove(calendar_sync.status()[0]["id"])
+        self.assertEqual((self.names(), calendar_sync.links(), self.env.read_text()), ([], [], "GEMINI_API_KEY=keep-me\n"))
+
+    def test_ignored_events_do_not_block_time(self):
+        self.page = self.all_day_long("College class")
+        calendar_sync.connect(LINK)
+        tasks.create_task("Essay", estimated_minutes=60)
+        self.assertEqual(planning.generate_weekly_plan()["sessions"], [])
+        calendar_sync.choose("college class", "ignore")
+        self.assertEqual(self.names(), [])
+        self.assertTrue(planning.generate_weekly_plan()["sessions"])
+        calendar_sync.sync()  # the choice outlives a sync
+        self.assertEqual(self.names(), [])
+        self.assertEqual([(e["name"], e["treat_as"]) for e in calendar_sync.upcoming()], [("College class", "ignore")])
+        calendar_sync.choose("College class", "busy")
+        self.assertEqual(planning.generate_weekly_plan()["sessions"], [])
+
+    def all_day_long(self, name):
+        start = today_local()
+        return calendar(event(name, f":{start:%Y%m%d}T000000", f":{start:%Y%m%d}T235900", "RRULE:FREQ=DAILY"))
+
+    def test_ignoring_an_event_never_hides_what_the_student_typed(self):
+        availability.create_one_time_commitment("Dentist", self.day.isoformat(), "18:00", "19:00")
+        calendar_sync.connect(LINK)
+        calendar_sync.choose("Dentist", "ignore")
+        self.assertEqual([c["start_time"] for c in availability.list_one_time_commitments()], ["18:00"])
+
+    def test_study_events_are_filled_first(self):
+        start = today_local()
+        self.page = calendar(event("Deep work", f":{start:%Y%m%d}T170000", f":{start:%Y%m%d}T190000", "RRULE:FREQ=DAILY"))
+        calendar_sync.connect(LINK)
+        calendar_sync.choose("Deep work", "study")
+        tasks.create_task("Essay", estimated_minutes=180)
+        sessions = planning.generate_weekly_plan()["sessions"]
+        self.assertEqual(sum(s["duration_minutes"] for s in sessions), 180)
+        self.assertEqual({s["date"] for s in sessions}, {sessions[0]["date"]})
+        self.assertIn("17:00", [s["start_time"] for s in sessions])
+        for a, b in zip(sessions, sessions[1:]):  # still in order, with a break between them
+            self.assertLess(a["end_time"], b["start_time"])
+        day = availability.get_daily_availability(sessions[0]["date"])["events"]
+        self.assertEqual([(e["title"], e["category"]) for e in day], [("Deep work", "study")])
+
+    def test_chat_can_set_what_an_event_means(self):
+        self.two_calendars()
+        many = execute_model_tool("set_calendar_event_use", {"event_name": "live session", "treat_as": "ignore"})
+        self.assertIn("one at a time", str(many))
+        self.assertIn("No calendar event", str(execute_model_tool("set_calendar_event_use", {"event_name": "Yoga", "treat_as": "ignore"})))
+        self.assertIn("DBMS Live Session", str(execute_model_tool("set_calendar_event_use", {"event_name": "dbms session", "treat_as": "ignore"})))
+        self.assertNotIn("DBMS Live Session", self.names())
+        self.assertIn("MAD Live Session", self.names())
 
     def test_wrong_links_are_explained_and_not_saved(self):
         for link in ("", "hello", "http://calendar.google.com/x/basic.ics", "https://calendar.google.com/calendar/u/0/r"):

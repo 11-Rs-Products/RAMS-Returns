@@ -21,7 +21,7 @@ where the UI and the chat both get it and tests can reach it.
 | `internships` | Pay, weekly hours and fees in a listing, and whether an internship fits around classes |
 | `opportunities` | Search, saving, refreshing, provenance, duplicates. Reads web pages only as a fallback |
 | `importer` | Calendar files, and saving rows the student approved (`rams/ai/document_reader.py` reads pictures, PDFs and text) |
-| `calendar_sync` | Mirrors an online calendar into one-off commitments (`source = 'calendar'`) from a background thread. Read only |
+| `calendar_sync` | Mirrors online calendars into one-off commitments (`source = 'calendar'`) from a background thread. Read only. Each event name can be busy, study time or ignored (`calendar_choices`) |
 | `reminders` | Desktop notifications from a background thread, each sent once |
 | `pace` | Real time against estimates. Used by planning when the student turns it on |
 | `eligibility`, `ranking` | Rule-based checks and a 100-point score with reasons |

@@ -44,7 +44,7 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | **Drafts** | Application notes, follow-ups and emails written from your profile. You check, edit and send them |
 | **Team** | Share out work, spot overload, find meeting times |
 | **About me** | See and correct everything RAMS knows about you |
-| **Settings** | Choose the AI, connect Google Calendar, set reminders, export or erase your data, see what RAMS did |
+| **Settings** | Choose the AI, connect Google Calendar and choose which events count, set reminders, export or erase your data, see what RAMS did |
 
 ## What to trust
 

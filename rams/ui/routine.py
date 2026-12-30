@@ -70,9 +70,9 @@ def _row(text: str, key: str, edit, remove, name: str) -> None:
 
 
 def render() -> None:
-    header("Routine", "Classes, sleep, gym and appointments. RAMS never plans study over these.")
+    header("Routine", "Classes, sleep, gym and appointments. RAMS plans around these, and fills hours of the type Study first.")
     recurring = availability.list_recurring_schedules()
-    events = availability.list_one_time_commitments(date_from=today_local().isoformat())
+    events = availability.list_one_time_commitments(date_from=today_local().isoformat(), treat_as=("busy", "study"))
     if recurring:
         week_grid(busy_items(recurring, []))
     page_link("import", "Import a timetable or calendar", "upload_file")
@@ -93,7 +93,7 @@ def render() -> None:
         if not events:
             st.write("No one-off commitments.")
         if calendar_sync.links():
-            page_link("settings", "Calendar connected", "sync")
+            page_link("settings", "Choose which calendar events count", "sync")
         else:
             page_link("settings", "Connect Google Calendar", "add_link")
         soon = (today_local() + timedelta(days=14)).isoformat()
@@ -102,7 +102,7 @@ def render() -> None:
             if c in later:
                 continue
             if c["source"] == "calendar":
-                st.markdown(f"**{escape(c['activity_name'])}**  \n:gray[:small[{nice_day(c['date'])} · {c['start_time']}–{c['end_time']} · from your calendar]]")
+                st.markdown(f"**{escape(c['activity_name'])}**  \n:gray[:small[{nice_day(c['date'])} · {c['start_time']}–{c['end_time']} · {'study time' if c['treat_as'] == 'study' else 'from your calendar'}]]")
                 continue
             _row(f"**{escape(c['activity_name'])}**  \n:gray[:small[{nice_day(c['date'])} · {c['start_time']}–{c['end_time']}]]", f"c{c['id']}", lambda c=c: _edit_event(c),
                  lambda c=c: availability.delete_one_time_commitment(c["id"], confirmed=True), c["activity_name"])

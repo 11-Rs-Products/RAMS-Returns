@@ -492,6 +492,27 @@ class TestPlannerCore(unittest.TestCase):
             notes = s.get("notes", "")
             self.assertIn("priority", notes.lower())
 
+    def test_chat_gets_the_day_total(self):
+        self._create_task("Essay", mins=150)
+        plan = generate_weekly_plan(db_path=TEST_DB)
+        day = plan["sessions"][0]["date"]
+        minutes = sum(s["duration_minutes"] for s in plan["sessions"] if s["date"] == day)
+        result = execute_tool("get_today_study_sessions", {"target_date": day, "db_path": TEST_DB})["result"]
+        self.assertEqual(result["total_study_time"], f"{minutes // 60}h {minutes % 60:02d}m")
+
+    # ── Study hours set aside in the routine ──────────────────────────────────
+
+    def test_study_routine_is_used_not_blocked(self):
+        create_recurring_schedule("My study hours", "daily", "20:00", "22:00", category="study", db_path=TEST_DB)
+        self._create_task("Essay", mins=60)
+        self.assertEqual([s["start_time"] for s in generate_weekly_plan(db_path=TEST_DB)["sessions"]], ["20:00"])
+
+    def test_study_routine_does_not_beat_a_deadline_or_class(self):
+        create_recurring_schedule("My study hours", "daily", "20:00", "22:00", category="study", db_path=TEST_DB)
+        create_recurring_schedule("Class", "daily", "20:00", "21:30", category="class", db_path=TEST_DB)
+        self._create_task("Essay", mins=60)
+        self.assertNotIn("20:00", [s["start_time"] for s in generate_weekly_plan(db_path=TEST_DB)["sessions"]])
+
     # ── Test 28: Different weeks don't interfere ──────────────────────────────
 
     def test_28_different_weeks_separate(self):

@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS one_time_commitments (
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
     source TEXT,                            -- 'calendar' when synced; otherwise added by the student
+    origin TEXT,                            -- which calendar it came from (calendars.id)
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -414,11 +415,19 @@ CREATE TABLE IF NOT EXISTS drafts (
     FOREIGN KEY (opportunity_id) REFERENCES opportunities (id) ON DELETE SET NULL
 );
 
--- The last calendar sync. The private link itself is only in .env.
-CREATE TABLE IF NOT EXISTS calendar_sync (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
+-- Connected calendars and their last sync. The private links are only in .env; the id is a fingerprint of the link.
+DROP TABLE IF EXISTS calendar_sync;
+CREATE TABLE IF NOT EXISTS calendars (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL DEFAULT 'Calendar',
     synced_at TEXT,
     events INTEGER NOT NULL DEFAULT 0,
     whole_days INTEGER NOT NULL DEFAULT 0,
     error TEXT
+);
+
+-- What the student said a calendar event means to them. Events not listed here keep their time free.
+CREATE TABLE IF NOT EXISTS calendar_choices (
+    name TEXT PRIMARY KEY COLLATE NOCASE,
+    treat_as TEXT NOT NULL CHECK (treat_as IN ('study', 'ignore'))
 );

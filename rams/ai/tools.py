@@ -393,6 +393,19 @@ def list_one_time_commitments(
     )
 
 
+def set_calendar_event_use(event_name: str, treat_as: str) -> Dict[str, Any]:
+    """
+    Sets what a synced calendar event means to the student. Applies to every event with that name.
+
+    Args:
+        event_name: The event's name, or enough of it to be unique.
+        treat_as: 'busy' keeps the time free, 'study' uses it for study sessions, 'ignore' if the student does not attend.
+    """
+    from rams.services import calendar_sync
+    result = calendar_sync.choose(event_name, treat_as)
+    return {**result, "note": "New plans follow this. Offer to replan the week if there is a plan."}
+
+
 def get_one_time_commitment(commitment_id: int, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Retrieves details for a specific one-time commitment by its ID.
@@ -530,7 +543,7 @@ def activate_weekly_plan(plan_id: int, db_path: Optional[os.PathLike] = None) ->
 def get_today_study_sessions(
     target_date: Optional[str] = None,
     db_path: Optional[os.PathLike] = None,
-) -> List[Dict[str, Any]]:
+) -> Dict[str, Any]:
     """
     Returns the study sessions scheduled for today (or a specific date) from the active plan.
     Useful for answering: 'What should I study today?' or 'What do I have planned for tomorrow?'
@@ -540,7 +553,9 @@ def get_today_study_sessions(
     """
     from rams.services import planning as planning_service
     date_str = target_date or "today"
-    return planning_service.get_daily_plan_sessions(target_date=date_str, db_path=db_path)
+    sessions = planning_service.get_daily_plan_sessions(target_date=date_str, db_path=db_path)
+    minutes = sum(s["duration_minutes"] for s in sessions if s["status"] in ("scheduled", "completed"))
+    return {"total_study_time": f"{minutes // 60}h {minutes % 60:02d}m", "sessions": sessions}
 
 
 def get_unscheduled_tasks_tool(db_path: Optional[os.PathLike] = None) -> List[Dict[str, Any]]:
@@ -898,6 +913,7 @@ TOOLS_REGISTRY: Dict[str, Callable[..., Any]] = {
     "delete_recurring_schedule": delete_recurring_schedule,
     "create_one_time_commitment": create_one_time_commitment,
     "list_one_time_commitments": list_one_time_commitments,
+    "set_calendar_event_use": set_calendar_event_use,
     "get_one_time_commitment": get_one_time_commitment,
     "update_one_time_commitment": update_one_time_commitment,
     "delete_one_time_commitment": delete_one_time_commitment,

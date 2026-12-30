@@ -13,7 +13,7 @@ from rams.services import calendar_sync, reminders
 from rams.services.data_export import erase_everything, export_json
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import get_configured_timezone, today_local
-from rams.ui.common import confirm, escape, header, notify
+from rams.ui.common import confirm, escape, header, nice_day, notify, page_link
 
 PROVIDERS = {"gemini": ("Google Gemini", "GEMINI_API_KEY"), "nvidia": ("NVIDIA Nemotron", "NVIDIA_API_KEY")}
 
@@ -112,39 +112,71 @@ def _activity() -> None:
 
 
 def _calendar() -> None:
-    links = calendar_sync.links()
-    if links:
-        state = calendar_sync.status() or {}
-        when = ""
-        if state.get("synced_at"):
-            seen = datetime.strptime(state["synced_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(get_configured_timezone())
-            when = f", last read {seen:%H:%M}" + ("" if seen.date() == today_local() else f" on {seen.day} {seen:%B}")
-        st.markdown(f":green[:material/check_circle:] {len(links)} calendar{'s' if len(links) != 1 else ''} connected{when}")
-        if state.get("error"):
-            st.warning(f"{escape(state['error'])} RAMS is using what it read before.")
-        if state.get("synced_at"):
-            left_out = f" All-day entries ({state['whole_days']}) are left out, because they rarely mean you're busy all day." if state["whole_days"] else ""
-            st.write(f"RAMS plans around {state['events']} event{'s' if state['events'] != 1 else ''} in the next {calendar_sync.DAYS_AHEAD} days.{left_out}")
+    calendars = calendar_sync.status()
+    if calendars:
+        for c in calendars:
+            _calendar_row(c)
         with st.container(horizontal=True):
             if st.button("Sync now", icon=":material/sync:", type="primary"):
                 _sync(calendar_sync.sync)
-            if st.button("Disconnect", type="tertiary"):
-                confirm("Disconnect your calendar? Its events are removed from RAMS. Nothing changes in the calendar itself.", calendar_sync.disconnect, "Disconnected.", "Disconnect")
+            if st.button("Disconnect all" if len(calendars) > 1 else "Disconnect", type="tertiary"):
+                confirm("Disconnect from RAMS? The events and what you chose for them are removed. Nothing changes in the calendar itself.", calendar_sync.disconnect, "Disconnected.", "Disconnect")
         st.caption(f"RAMS checks every {calendar_sync.EVERY_MINUTES} minutes while it is running. It only reads. To put study sessions in your calendar, use “Add to my calendar” on the Week plan page.")
+        _event_choices()
     else:
-        st.write("Connect Google Calendar and RAMS will never plan study over what's in it. RAMS can only read it.")
+        st.write("Optional. Connect Google Calendar if you keep meetings, classes or study time in it, and RAMS will plan around them. RAMS can only read it.")
         st.markdown("1. On a computer, open [Google Calendar settings](https://calendar.google.com/calendar/r/settings).\n"
                     "2. On the left, under **Settings for my calendars**, choose your calendar.\n"
                     "3. Scroll to **Integrate calendar** and copy **Secret address in iCal format**, the last box. The public address above it won't work.\n"
                     "4. Paste it below.")
         st.caption("If your college account doesn't show that address, the college has switched it off. Outlook and Apple calendars work too, with their published .ics link.")
-    with st.expander("Connect another", expanded=False) if links else st.container():
+    with st.expander("Connect another", expanded=False) if calendars else st.container():
         with st.form("calendar_link", border=False, clear_on_submit=False):
-            link = st.text_input("Private calendar link", type="password", placeholder="https://calendar.google.com/calendar/ical/…/basic.ics",
+            # The key changes once a link is accepted, so the box does not keep holding it.
+            link = st.text_input("Private calendar link", type="password", placeholder="https://calendar.google.com/calendar/ical/…/basic.ics", key=f"calendar_link_{len(calendars)}",
                                  help="Anyone with this link can read your calendar, so don't share it. It is kept in the .env file on this computer, next to your API keys.")
             if st.form_submit_button("Connect", type="primary"):
                 _sync(lambda: calendar_sync.connect(link))
     st.caption("When you chat, RAMS may send your next few events to your AI provider, as it does with your schedule. You can turn that off under AI.")
+
+
+def _calendar_row(c) -> None:
+    about = "not read yet"
+    if c["synced_at"]:
+        seen = datetime.strptime(c["synced_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(get_configured_timezone())
+        about = f"{c['events']} event{'s' if c['events'] != 1 else ''} in the next {calendar_sync.DAYS_AHEAD} days"
+        if c["whole_days"]:
+            about += f", plus {c['whole_days']} all-day (left out)"
+        about += f" · read {seen:%H:%M}" + ("" if seen.date() == today_local() else f" on {seen.day} {seen:%B}")
+    text, button = st.columns([5, 1], vertical_alignment="center")
+    icon = ":orange[:material/warning:]" if c["error"] else ":green[:material/check_circle:]"
+    text.markdown(f"{icon} **{escape(c['name'])}**  \n:gray[:small[{about}]]")
+    if button.button("Remove", key=f"remove_{c['id']}", type="tertiary"):
+        confirm(f"Remove “{escape(c['name'])}” from RAMS? Nothing changes in the calendar itself.", lambda: calendar_sync.remove(c["id"]), "Removed.", "Remove")
+    if c["error"]:
+        st.warning(f"{escape(c['error'])}" + (" RAMS is using what it read before." if c["synced_at"] else ""))
+
+
+def _event_choices() -> None:
+    events = calendar_sync.upcoming()
+    if not events:
+        return
+    meanings = {"busy": "Keep this time free", "study": "Study during it", "ignore": "Ignore it"}
+    st.subheader("What are these events to you?")
+    st.write("RAMS keeps time free for all of them until you say otherwise. Ignore the ones you don't go to.")
+    with st.container(height=430 if len(events) > 6 else "content", border=len(events) > 6):
+        for e in events:
+            text, choice = st.columns([3, 2], vertical_alignment="center")
+            when = nice_day(e["date"])
+            if e["times"] > 1:
+                when = f"{e['times']} times, next {when.lower() if when in ('Today', 'Tomorrow') else when}"
+            text.markdown(f"**{escape(e['name'])}**  \n:gray[:small[{when} · {e['start_time']}–{e['end_time']}]]")
+            picked = choice.selectbox(e["name"], list(meanings), list(meanings).index(e["treat_as"]), format_func=meanings.get,
+                                      key=f"use_{e['name']}_{e['treat_as']}", label_visibility="collapsed")
+            if picked != e["treat_as"]:
+                calendar_sync.choose(e["name"], picked)
+                notify("Saved. Your next plan will follow it.")
+    page_link("week", "Make a new plan", "calendar_view_week")
 
 
 def _sync(action) -> None:
@@ -154,6 +186,8 @@ def _sync(action) -> None:
     except (ValueError, OSError) as exc:
         st.error(str(exc) if isinstance(exc, ValueError) else "RAMS could not save the link in its .env file.")
         return
+    if result["errors"]:
+        st.rerun()  # the calendar's own row says what went wrong
     notify(f"Calendar read. {result['added']} added, {result['removed']} removed.")
 
 
