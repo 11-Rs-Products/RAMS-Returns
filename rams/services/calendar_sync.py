@@ -87,12 +87,25 @@ def _fetch(link: str) -> bytes:
         return response.read(MAX_BYTES + 1)
 
 
+def _refused(link: str) -> str:
+    """Why a site turned the link away, as far as its shape tells. Never repeats the link."""
+    if urlsplit(link).netloc.endswith("google.com"):
+        if "/public/" in link:
+            return ("That is the public address, which only works if your calendar is open to everyone. "
+                    "Copy “Secret address in iCal format” instead. It is the last box under Integrate calendar.")
+        if "/private-" not in link:
+            return "Part of the link is missing. Use the copy button next to “Secret address in iCal format”, then paste it here."
+        return ("Google doesn't recognise this secret address. Copy it again with the copy button. If it still fails, "
+                "click Reset next to it in Google Calendar and copy the new one.")
+    return "The calendar site doesn't accept this link. It may have been reset, so copy it again."
+
+
 def _read(link: str) -> str:
     try:
         data = _fetch(link)
     except HTTPError as exc:
         if exc.code in (401, 403, 404, 410):
-            raise ValueError("The calendar site doesn't accept this link. It may have been reset, so copy it again.") from None
+            raise ValueError(_refused(link)) from None
         raise ValueError(f"The calendar site answered with an error ({exc.code}). Try again later.") from None
     except (OSError, HTTPException):
         raise ValueError("The calendar could not be reached. Check your internet connection.") from None

@@ -12,7 +12,7 @@ import testing_env  # noqa: F401
 from test_assist import calendar
 
 from rams.ai.runtime import execute_model_tool
-from rams.db import get_db, init_db
+from rams.db import init_db
 from rams.services import availability, calendar_sync, planning, tasks
 from rams.services.data_export import export_json
 from rams.timeutil import today_local
@@ -146,6 +146,16 @@ class SyncTests(unittest.TestCase):
             calendar_sync.connect(LINK)
         self.assertEqual(calendar_sync.links(), [])
         self.assertEqual(calendar_sync.check_link("webcal://example.com/a.ics"), "https://example.com/a.ics")
+
+    def test_a_refused_link_says_what_is_wrong_with_it(self):
+        self.page = HTTPError(LINK, 404, "Not found", {}, None)
+        for link, expected in ((LINK.replace("private-s3cret", "public"), "public address"), (LINK.replace("private-s3cret/", ""), "missing"),
+                               (LINK, "Reset"), ("https://example.com/a.ics", "copy it again")):
+            with self.assertRaises(ValueError) as caught:
+                calendar_sync.connect(link)
+            self.assertIn(expected, str(caught.exception))
+            self.assertNotIn("example.com", str(caught.exception))
+        self.assertEqual(calendar_sync.links(), [])
 
     def test_plans_avoid_the_calendar(self):
         start = today_local()

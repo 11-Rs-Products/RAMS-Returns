@@ -135,7 +135,7 @@ def _calendar() -> None:
         st.write("Connect Google Calendar and RAMS will never plan study over what's in it. RAMS can only read it.")
         st.markdown("1. On a computer, open [Google Calendar settings](https://calendar.google.com/calendar/r/settings).\n"
                     "2. On the left, under **Settings for my calendars**, choose your calendar.\n"
-                    "3. Scroll to **Integrate calendar** and copy **Secret address in iCal format**.\n"
+                    "3. Scroll to **Integrate calendar** and copy **Secret address in iCal format**, the last box. The public address above it won't work.\n"
                     "4. Paste it below.")
         st.caption("If your college account doesn't show that address, the college has switched it off. Outlook and Apple calendars work too, with their published .ics link.")
     with st.expander("Connect another", expanded=False) if links else st.container():
