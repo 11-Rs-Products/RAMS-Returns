@@ -34,6 +34,7 @@ DAYS_AHEAD = 60
 EVERY_MINUTES = 15
 MAX_BYTES = 20_000_000
 TREATMENTS = ("busy", "study", "ignore")
+OWN_CALENDAR = "RAMS study plan"  # see google_calendar.py
 _started = threading.Lock()
 _syncing: Dict[str, threading.Lock] = defaultdict(threading.Lock)  # one per student
 
@@ -149,6 +150,8 @@ def _read(link: str) -> str:
     text = data.decode("utf-8", errors="replace")
     if "BEGIN:VCALENDAR" not in text:
         raise ValueError("That link does not lead to a calendar.")
+    if f"X-WR-CALNAME:{OWN_CALENDAR}" in text[:2000]:
+        raise ValueError("That is the calendar RAMS writes your plan into. Connect one of your own.")
     return text
 
 

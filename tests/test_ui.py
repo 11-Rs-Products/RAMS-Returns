@@ -13,7 +13,7 @@ from streamlit.testing.v1.element_tree import ButtonGroup
 from rams import accounts
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
-from rams.services import calendar_sync, drafts, habits, memory, opportunities, pipeline, planning, tasks
+from rams.services import calendar_sync, drafts, habits, memory, opportunities, phone, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
@@ -208,6 +208,61 @@ class PageTests(unittest.TestCase):
             self.assertIn("study time", " ".join(m.value for m in self.open("routine").markdown))
             calendar_sync.disconnect()
             self.assertNotIn("from your calendar", " ".join(m.value for m in self.open("routine").markdown))
+
+    def test_phone_reminders_can_be_switched_on_and_off(self):
+        with patch.object(accounts, "ENV_FILE", Path(self.folder.name) / ".env"), patch.dict("os.environ"), patch.object(phone, "_call") as sent:
+            page = self.check(self.button(self.open("settings"), "Set up phone reminders").click().run())
+            self.assertIn(phone.channel(), [c.value for c in page.code])
+            page = self.check(next(b for b in page.button if b.key == "phone_test").click().run())
+            self.assertEqual(sent.call_args.kwargs["body"]["topic"], phone.channel())
+            phone.disconnect()
+            self.assertTrue(self.button(self.open("settings"), "Set up phone reminders"))
+
+    def test_the_google_client_is_asked_for_and_then_offered(self):
+        with patch.object(accounts, "ENV_FILE", Path(self.folder.name) / ".env"), patch.dict("os.environ"):
+            page = self.open("settings")
+            next(t for t in page.text_input if t.label == "Client ID").input("1.apps.googleusercontent.com")
+            next(t for t in page.text_input if t.label == "Client secret").input("secret")
+            self.check(self.button(page, "Save").click().run())
+            self.assertIn("a calendar of its own", " ".join(m.value for m in self.open("settings").markdown))
+
+    def test_a_returned_answer_is_used_once_and_removed_from_the_address(self):
+        page = AppTest.from_string("from rams.ui import common, settings\ncommon.show_notices()\nsettings.answer_from_google()", default_timeout=30)
+        page.query_params["state"], page.query_params["code"] = "x", "y"
+        page = self.check(page.run())
+        self.assertIn("not meant for you", page.error[0].value)
+        self.assertEqual(dict(page.query_params), {})
+
+    def ongoing_chat(self):
+        page = AppTest.from_string(script("chat"), default_timeout=30)
+        page.session_state["conversation_id"], page.session_state["messages"] = "c", [{"role": "user", "content": "Hello"}]
+        return self.check(page.run())
+
+    def test_an_answer_is_read_aloud_when_asked_for(self):
+        save_settings({"read_aloud": True, "learn_memories": False})
+        with patch("rams.ui.chat.api_key", return_value="k"), patch("rams.ui.chat.stream_chat_response", return_value=iter(["Rest **now**."])), \
+                patch("rams.ui.voice.components.html") as html:
+            page = self.ongoing_chat()
+            page = self.check(page.chat_input[0].set_value("What now?").run())
+            self.assertIn('["Rest now."]', html.call_args.args[0])
+            html.reset_mock()
+            self.check(self.button(page, "Stop reading").click().run())
+            self.assertEqual(html.call_count, 1)
+            self.assertNotIn("Rest", html.call_args.args[0])
+
+    def test_speech_is_answered_once(self):
+        class Sound:
+            type = "audio/wav"
+
+            def getvalue(self):
+                return b"sound"
+        save_settings({"learn_memories": False})
+        with patch("rams.ui.chat.api_key", return_value="k"), patch("rams.ui.chat.stream_chat_response", side_effect=lambda *a, **k: iter(["Sure."])) as ask, \
+                patch("rams.ui.voice.st.audio_input", return_value=Sound()), patch("rams.ui.voice.write_down", return_value="Plan my week") as hear:
+            page = self.ongoing_chat()
+            self.check(page.run())
+        self.assertEqual((ask.call_count, hear.call_count), (1, 1))
+        self.assertEqual([m["content"] for m in page.session_state["messages"]], ["Hello", "Plan my week", "Sure."])
 
     def test_profile_form_saves(self):
         page = self.open("about")

@@ -83,7 +83,11 @@ Messages
 
 Teams
 - Use `get_team_overview`, `find_team_meeting_times`, `add_team_task` and `suggest_team_task_owners`. Never assume a member is
-  free when their availability is missing."""
+  free when their availability is missing. In a team marked `shared`, everyone sees what you add, so say so before adding a task.
+
+Reminders and calendars
+- Reminders on the phone or computer, and writing the plan into Google Calendar, are switched on under Settings. Once on, they
+  follow the accepted plan by themselves. You cannot send a reminder or change a calendar, so never say you did."""
 
 
 def build_memory_context_block(query: str, db_path: Optional[os.PathLike] = None) -> str:

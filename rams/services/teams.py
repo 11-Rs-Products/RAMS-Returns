@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from rams import accounts
 from rams.services.availability import (
     ORDERED_WEEKDAYS, list_recurring_schedules, normalize_days_of_week,
     parse_and_validate_date, parse_and_validate_time,
@@ -72,37 +73,49 @@ def add_member(team_id: int, name: str, role: Optional[str] = None, skills: Opti
 
 def remove_member(member_id: int, db_path=None) -> None:
     """Their tasks stay and become unowned."""
-    _row("team_members", member_id, "Member", db_path)
+    if _row("team_members", member_id, "Member", db_path)["account"]:
+        raise ValueError("They joined with their own account, so only whoever started the team can remove them.")
     with get_db(db_path) as conn:
         conn.execute("DELETE FROM team_members WHERE id = ?;", (member_id,))
 
 
 def list_members(team_id: int, db_path=None) -> List[Dict[str, Any]]:
-    """Members with weekly free windows. The student's own come from their RAMS routine."""
+    """Members with weekly free windows. The student's own come from their RAMS routine.
+    In a shared team everyone who joined keeps their own up to date; see shared_teams.py."""
     with get_db(db_path) as conn:
         members = [dict(r) for r in conn.execute("SELECT * FROM team_members WHERE team_id = ? ORDER BY id;", (team_id,))]
         rows = [dict(r) for r in conn.execute(
             "SELECT a.* FROM team_availability a JOIN team_members m ON m.id = a.member_id WHERE m.team_id = ?;", (team_id,))]
-    routine = list_recurring_schedules(db_path=db_path)
     for m in members:
-        m["free"] = {}
-        for day in ORDERED_WEEKDAYS:
-            if m["is_self"]:
-                blocked = [(_hhmm_to_min(r["start_time"]), _hhmm_to_min(r["end_time"])) for r in routine
-                           if day in [d.strip() for d in r["days_of_week"].split(",")]]
-                windows = _free_windows(blocked, DAY_START_HOUR * 60, DAY_END_HOUR * 60, 15) if routine else []
-            else:
-                windows = _merge_intervals([(_hhmm_to_min(r["start_time"]), _hhmm_to_min(r["end_time"]))
-                                            for r in rows if r["member_id"] == m["id"] and r["day_of_week"] == day])
-            if windows:
-                m["free"][day] = windows
+        account = m.pop("account")
+        m["joined"] = account is not None
+        if m["is_self"]:
+            m["free"] = own_free_time(db_path)
+            continue
+        m["is_self"] = int(m["joined"] and account == accounts.current())
+        by_day = {day: _merge_intervals([(_hhmm_to_min(r["start_time"]), _hhmm_to_min(r["end_time"]))
+                                         for r in rows if r["member_id"] == m["id"] and r["day_of_week"] == day]) for day in ORDERED_WEEKDAYS}
+        m["free"] = {day: windows for day, windows in by_day.items() if windows}
     return members
+
+
+def own_free_time(db_path=None) -> Dict[str, List[tuple]]:
+    """The student's free windows by weekday, from their routine. Empty when they have not entered one."""
+    routine = list_recurring_schedules(db_path=db_path)
+    free = {}
+    for day in ORDERED_WEEKDAYS if routine else []:
+        blocked = [(_hhmm_to_min(r["start_time"]), _hhmm_to_min(r["end_time"])) for r in routine
+                   if day in [d.strip() for d in r["days_of_week"].split(",")]]
+        windows = _free_windows(blocked, DAY_START_HOUR * 60, DAY_END_HOUR * 60, 15)
+        if windows:
+            free[day] = windows
+    return free
 
 
 def add_availability(member_id: int, days: str, start_time: str, end_time: str, db_path=None) -> None:
     member = _row("team_members", member_id, "Member", db_path)
-    if member["is_self"]:
-        raise ValueError("Your own availability comes from your routine. Edit it in Availability & Routine.")
+    if member["is_self"] or member["account"]:
+        raise ValueError("Free time comes from the routine of each person who uses RAMS. You can change your own under Routine.")
     start, end = parse_and_validate_time(start_time), parse_and_validate_time(end_time)
     if start >= end:
         raise ValueError("Start time must be before end time. Split overnight availability into two entries.")
@@ -113,6 +126,8 @@ def add_availability(member_id: int, days: str, start_time: str, end_time: str, 
 
 
 def clear_availability(member_id: int, db_path=None) -> None:
+    if _row("team_members", member_id, "Member", db_path)["account"]:
+        raise ValueError("Only they can change their free time.")
     with get_db(db_path) as conn:
         conn.execute("DELETE FROM team_availability WHERE member_id = ?;", (member_id,))
 
@@ -202,6 +217,7 @@ def _week_load(tasks: List[Dict[str, Any]], member_id: int) -> int:
 
 def team_overview(team_id: int, db_path=None) -> Dict[str, Any]:
     team = _row("teams", team_id, "Team", db_path)
+    del team["owner_account"]  # nothing teammates or the AI should see
     members, tasks = list_members(team_id, db_path), list_tasks(team_id, db_path)
     today = today_local().isoformat()
     issues = []

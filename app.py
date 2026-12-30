@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from rams.db import init_db
-from rams.services import calendar_sync, reminders
+from rams.services import background, calendar_sync
 from rams.ui import about, chat, common, drafts, import_page, opportunities, routine, settings, signin, tasks, team, today, week, welcome
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -38,7 +38,7 @@ PAGES = {
 signin.require([name for entries in PAGES.values() for name, *_ in entries])
 if "database_ready" not in st.session_state:
     init_db()
-    reminders.start()
+    background.start()
     calendar_sync.start()
     st.session_state["database_ready"] = True
 
@@ -56,6 +56,7 @@ st.html(common.PAGE_CSS)
 common.register_pages(registry)
 signin.sidebar()
 common.show_notices()
+settings.answer_from_google()
 if current is not registry["today"]:
     welcome.resume_link()
 current.run()

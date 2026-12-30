@@ -86,6 +86,16 @@ def folder() -> Path:
     return path
 
 
+def shared_folder() -> Path:
+    """For what students on the website share on purpose. shared_teams.py checks who may open what is in it."""
+    current()  # only for someone signed in
+    if not is_website():
+        raise ValueError("Sharing with other students needs the website version of RAMS.")
+    path = _students_folder().parent / "teams"
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return path
+
+
 def everyone() -> List[str]:
     """Every student with an account here, or the one student of this computer."""
     if not is_website():

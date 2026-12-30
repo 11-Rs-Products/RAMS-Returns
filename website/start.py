@@ -47,7 +47,9 @@ def main() -> None:
     file.write_text(sign_in_settings(os.environ), encoding="utf-8")
     os.chdir(HERE)
     env = {**os.environ, "RAMS_MODE": "website"}
-    for name in ("SIGN_IN_CLIENT_SECRET", "GEMINI_API_KEY", "NVIDIA_API_KEY", "CALENDAR_ICS_URL"):
+    if env.get("GOOGLE_CALENDAR", "").strip().lower() == "on" and not env.get("SIGN_IN_METADATA_URL"):  # the same Google client can do both
+        env["GOOGLE_CLIENT_ID"], env["GOOGLE_CLIENT_SECRET"] = env["SIGN_IN_CLIENT_ID"], env["SIGN_IN_CLIENT_SECRET"]
+    for name in ("SIGN_IN_CLIENT_SECRET", "GEMINI_API_KEY", "NVIDIA_API_KEY", "CALENDAR_ICS_URL", "PHONE_CHANNEL", "GOOGLE_CALENDAR_ACCESS"):
         env.pop(name, None)  # not needed from here on
     command = [sys.executable, "-m", "streamlit", "run", "app.py", "--server.address=0.0.0.0", f"--server.port={os.getenv('PORT', '8501')}",
                "--server.headless=true", "--client.showErrorDetails=none", f"--secrets.files={file}"]

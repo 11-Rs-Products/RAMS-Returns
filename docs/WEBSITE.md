@@ -8,7 +8,8 @@ The same RAMS runs in two ways:
 | Account | None | Sign in with Google |
 | Data | One database in the project folder | A private folder for each student |
 | AI keys and calendar links | `.env` | Encrypted in the student's folder |
-| Reminders | Notifications on that computer | Not available |
+| Reminders | On that computer, and on a phone | On a phone |
+| Teams | One student's own view | Shared between accounts, with an invite code |
 
 ## What you need
 
@@ -34,6 +35,8 @@ The same RAMS runs in two ways:
 | `SIGN_IN_CLIENT_SECRET` | From Google |
 | `PORT` | Optional, 8501 by default |
 | `BRAVE_SEARCH_API_KEY` | Optional backup for hackathon search |
+| `GOOGLE_CALENDAR` | Optional. `on` lets students put their plan into Google Calendar. Needs the extra steps in [GOOGLE_CALENDAR.md](GOOGLE_CALENDAR.md) |
+| `NTFY_SERVER` | Optional. Your own [ntfy](https://docs.ntfy.sh/install/) server for phone reminders. `https://ntfy.sh` by default |
 
 Another OpenID Connect service works too: set `SIGN_IN_METADATA_URL`, and `RAMS_SIGN_IN_NAME` for the button.
 
@@ -53,10 +56,12 @@ Put it behind the hosting service's HTTPS address, and make sure that supports W
 
 - `rams/accounts.py` is the only place that decides whose data is open. If it can't tell, it raises `NotSignedIn`. There is no shared database to fall back to.
 - The sign-in is checked on every database access, not once per page, so pop-ups and buttons are covered.
+- A shared team is a file of its own under `teams/`. `rams/services/shared_teams.py` checks on every page that the student is still a member. Teammates see the hours
+  someone is free, never what fills the others. Joining needs a random code that runs out after 7 days.
 - Background work must name its student with `accounts.acting_as(...)`. A thread that forgets gets an error, not someone's data.
 - The AI cannot see or set which database a tool uses.
 - Calendar links may only lead to the public internet, never into the server's own network.
-- `tests/test_accounts.py` checks each of these.
+- `tests/test_accounts.py` and `tests/test_shared_teams.py` check each of these.
 
 ## Know before you open it to everyone
 
@@ -65,4 +70,6 @@ Put it behind the hosting service's HTTPS address, and make sure that supports W
   you should back up `/data`.
 - **Size:** this is made for one server. Run a single copy, because two copies would not share storage safely. It has not been tested with many students at once.
 - **Limits:** there is no limit yet on how many people sign up or how much they store.
-- **Team** is still one student's own view of a team. Teammates with accounts are not linked to each other.
+- **Phone reminders:** the public ntfy.sh limits how many messages one server may send in a day, and all your students count together. Run your own ntfy server before
+  more than a few students use them.
+- **Microphone:** browsers only allow it on `https://` addresses.

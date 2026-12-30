@@ -13,6 +13,7 @@ from rams.ai.context import build_enriched_system_prompt, build_history_context
 from rams.ai.memory_extractor import extract_and_save_memories
 from rams.services.conversations import delete_conversation, load_all_conversations, load_messages, save_message
 from rams.services.settings import get_settings
+from rams.ui import voice
 from rams.ui.about import conflicts
 from rams.ui.common import confirm, page_link, pending_approvals
 from rams.ui.settings import PROVIDERS, api_key, model_for
@@ -89,6 +90,8 @@ def _reply(prompt: str, settings, key: str) -> None:
         return
     messages.append({"role": "assistant", "content": answer})
     save_message(conversation, "assistant", answer)
+    if settings["read_aloud"]:
+        st.session_state["say"] = answer  # read out on the next run, because this one ends below
     if settings["learn_memories"]:
         threading.Thread(target=_learn, daemon=True, args=(
             accounts.current(), messages[-4:], message_id, settings["provider"], model_for(settings), key, st.session_state["learned"])).start()
@@ -111,6 +114,7 @@ def render() -> None:
             st.markdown(message["content"])
     pending_approvals()
     conflicts()
+    voice.read_new_answer()
 
     if not key:
         st.info(f"Chat needs a {PROVIDERS[settings['provider']][0]} API key. Everything else in RAMS works without one.")
@@ -122,7 +126,11 @@ def render() -> None:
             st.caption("Tell RAMS about tasks, classes and plans in your own words.")
             if key:
                 chosen = st.pills("Try", SUGGESTIONS, key="suggestion", label_visibility="collapsed")
+    # The answer appears here, above the recorder.
+    answer = st.container()
+    spoken = voice.controls(settings, api_key("gemini")) if key else None
     typed = st.chat_input("Message RAMS", disabled=not key)
-    if key and (typed or chosen):
+    if key and (typed or chosen or spoken):
         welcome.empty()
-        _reply(typed or chosen, settings, key)
+        with answer:
+            _reply(typed or chosen or spoken, settings, key)

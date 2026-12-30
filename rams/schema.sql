@@ -350,6 +350,7 @@ CREATE TABLE IF NOT EXISTS opportunity_tasks (
 CREATE TABLE IF NOT EXISTS teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
+    owner_account TEXT,                     -- shared teams only: who may remove people and delete the team
     created_at TEXT NOT NULL
 );
 
@@ -361,6 +362,7 @@ CREATE TABLE IF NOT EXISTS team_members (
     skills TEXT,
     weekly_hours REAL NOT NULL DEFAULT 10 CHECK (weekly_hours >= 0),
     is_self INTEGER NOT NULL DEFAULT 0,
+    account TEXT,                           -- shared teams only: the student who joined as this member
     UNIQUE (team_id, name),
     FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE CASCADE
 );
@@ -400,6 +402,35 @@ CREATE TABLE IF NOT EXISTS app_settings (
 CREATE TABLE IF NOT EXISTS reminders_sent (
     key TEXT PRIMARY KEY,
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Reminders handed to the phone service, which holds them until send_at. See phone.py.
+CREATE TABLE IF NOT EXISTS phone_reminders (
+    key TEXT PRIMARY KEY,
+    send_at INTEGER NOT NULL,               -- Unix time
+    content TEXT NOT NULL                   -- fingerprint of what was sent, never the text
+);
+
+-- The calendar RAMS writes the plan into. One row at most. The access itself is kept with the AI keys.
+CREATE TABLE IF NOT EXISTS google_calendar (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    calendar_id TEXT,
+    content TEXT NOT NULL DEFAULT '',       -- fingerprint of the plan that was written last
+    tried_at INTEGER NOT NULL DEFAULT 0,
+    synced_at INTEGER,
+    error TEXT
+);
+
+-- Teams shared with other students on the website. The team itself is in a file of its own; see shared_teams.py.
+CREATE TABLE IF NOT EXISTS linked_teams (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    team_key TEXT NOT NULL UNIQUE
+);
+
+-- Used only inside a shared team's own file.
+CREATE TABLE IF NOT EXISTS team_invites (
+    code TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
 );
 
 -- Application notes and emails the student edits and sends themselves.

@@ -1,7 +1,7 @@
 """Desktop notifications: a study session is about to start, or something is due.
 
-A background thread checks twice a minute while RAMS is running. Each reminder is recorded
-before it is sent, so several open windows or a restart never repeat it.
+background.py asks twice a minute while RAMS is running. Each reminder is recorded before it is sent, so several open
+windows or a restart never repeat it. Reminders on a phone are in phone.py.
 """
 from __future__ import annotations
 
@@ -10,9 +10,7 @@ import os
 import platform
 import shutil
 import subprocess
-import threading
-import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from rams import accounts
@@ -25,7 +23,6 @@ from rams.timeutil import due_day_and_cutoff, now_local
 
 logger = logging.getLogger(__name__)
 MORNING = 8  # daily summary, not before this hour
-_started = threading.Lock()
 
 
 def due_reminders(now: Optional[datetime] = None, lead_minutes: int = 10, db_path=None) -> List[Dict[str, str]]:
@@ -43,17 +40,18 @@ def due_reminders(now: Optional[datetime] = None, lead_minutes: int = 10, db_pat
                 found.append({"key": f"session:{s['id']}:{today}:{s['start_time']}", "title": s.get("task_title") or "Study session",
                               "body": f"{'Starts now' if wait == 0 else f'Starts in {wait} min'}, until {s['end_time']}."})
     if now.hour >= MORNING:
-        lines = _summary(now, db_path)
+        lines = summary(now.date(), db_path)
         if lines:
             found.append({"key": f"day:{today}", "title": "Coming up", "body": " ".join(lines)})
     return found
 
 
-def _summary(now: datetime, db_path) -> List[str]:
-    today, tomorrow = now.date(), now.date() + timedelta(days=1)
+def summary(today: date, db_path=None) -> List[str]:
+    """What is due on that day and the next, one sentence each."""
+    tomorrow = today + timedelta(days=1)
     due: Dict[str, List[str]] = {"Due today": [], "Due tomorrow": []}
     for t in list_tasks(status="all", limit=1000, db_path=db_path):
-        day, _ = due_day_and_cutoff(t["due_at"], now.tzinfo) if t["due_at"] else (None, 0)
+        day, _ = due_day_and_cutoff(t["due_at"]) if t["due_at"] else (None, 0)
         if t["status"] != "completed" and day in (today, tomorrow):
             due["Due today" if day == today else "Due tomorrow"].append(t["title"])
     closing = [p["title"] for p in get_pipeline(db_path) if p["stage"] in ("interested", "evaluating") and p["registration_deadline"]
@@ -67,22 +65,37 @@ def _claim(key: str, db_path=None) -> bool:
         return conn.execute("INSERT OR IGNORE INTO reminders_sent (key) VALUES (?);", (key,)).rowcount == 1
 
 
+# Windows needs a registered app to show a notification, so this borrows PowerShell's. The text comes from the environment.
+_WINDOWS = r"""$ErrorActionPreference = 'Stop'
+$kind = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$xml = $kind::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$text = $xml.GetElementsByTagName('text')
+$null = $text.Item(0).AppendChild($xml.CreateTextNode($env:RAMS_TITLE))
+$null = $text.Item(1).AppendChild($xml.CreateTextNode($env:RAMS_BODY))
+$toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+$kind::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)"""
+
+
 def supported() -> bool:
     """Only on the student's own computer. A website cannot reach their screen this way."""
-    return not accounts.is_website() and (platform.system() == "Darwin" or shutil.which("notify-send") is not None)
+    return not accounts.is_website() and (platform.system() in ("Darwin", "Windows") or shutil.which("notify-send") is not None)
 
 
 def send(title: str, body: str) -> bool:
-    """Shows a system notification. The text is passed as arguments, never as code."""
+    """Shows a system notification. The text is passed as arguments or variables, never as code."""
+    extra = {}
     if platform.system() == "Darwin":
         command = ["osascript", "-e", "on run argv", "-e", 'display notification (item 2 of argv) with title "RAMS" subtitle (item 1 of argv)',
                    "-e", "end run", title, body]
+    elif platform.system() == "Windows":
+        command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS]
+        extra = {"env": {**os.environ, "RAMS_TITLE": f"RAMS: {title}", "RAMS_BODY": body}, "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
     elif shutil.which("notify-send"):
         command = ["notify-send", "--app-name=RAMS", "--", title, body]
     else:
         return False
     try:
-        return subprocess.run(command, capture_output=True, timeout=10).returncode == 0
+        return subprocess.run(command, capture_output=True, timeout=20, **extra).returncode == 0
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warning("Could not show a notification: %s", exc)
         return False
@@ -91,21 +104,6 @@ def send(title: str, body: str) -> bool:
 def check(now: Optional[datetime] = None, db_path=None) -> int:
     """Sends whatever is due and not sent yet. Returns how many."""
     settings = get_settings(db_path)
-    if not settings["reminders"] or not supported():
+    if not settings["reminders"] or os.getenv("RAMS_REMINDERS", "on").strip().lower() == "off" or not supported():
         return 0
     return sum(send(r["title"], r["body"]) for r in due_reminders(now, settings["reminder_minutes"], db_path) if _claim(r["key"], db_path))
-
-
-def _loop() -> None:
-    while True:
-        try:
-            check()
-        except Exception:
-            logger.exception("Reminder check failed")
-        time.sleep(30)
-
-
-def start() -> None:
-    """Starts the background check once per running app."""
-    if not accounts.is_website() and os.getenv("RAMS_REMINDERS", "on").strip().lower() != "off" and _started.acquire(blocking=False):
-        threading.Thread(target=_loop, name="rams-reminders", daemon=True).start()

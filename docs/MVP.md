@@ -23,11 +23,11 @@
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now
-Voice, automatic email or WhatsApp sending, writing to an online calendar, linked team accounts and scholarships.
+Automatic email or WhatsApp sending, and scholarships.
 
 ## Decisions (change these if you disagree)
 - **Platform:** Streamlit with SQLite, on one student's computer or as a website for many. Usable on a phone.
-- **Teams:** one student enters teammates' availability. Linking teammates' own accounts comes later.
+- **Teams:** on the website teammates link their own accounts. On one computer, one student enters teammates' availability.
 - **Study hours:** 07:00 to 23:00 and at most 8 hours a day until the student says otherwise. The first-time setup suggests 09:00 to 22:00 and 4 hours. Hours past midnight belong to the evening before.
 - **Scheduling objective:** leave the least priority-weighted work undone; on a tie, earliest deadline first.
 - **Time zone:** `RAMS_TIMEZONE`, otherwise the computer's own time zone.
@@ -48,4 +48,6 @@ Done: timetable and syllabus import, reminders, learned time estimates, internsh
 
 RAMS runs on a student's own computer or as a [website](WEBSITE.md) with sign-in. Before a public launch the website needs hosting, a privacy policy and a trial with real students.
 
-Next: voice. Writing study sessions into Google Calendar needs a Google sign-in key. Scholarships need a source: Unstop lists almost none.
+Also done: phone reminders, writing the plan into Google Calendar, voice, and linked team accounts.
+
+Next: scholarships need a source, because Unstop lists almost none.

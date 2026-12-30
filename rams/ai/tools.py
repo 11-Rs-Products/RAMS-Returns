@@ -877,9 +877,10 @@ def get_team_overview(team_id: Optional[int] = None, db_path: Optional[os.PathLi
         team_id: ID of the team.
     """
     from rams.services import teams as team_service
+    from rams.services import shared_teams
     if team_id is None:
-        return {"teams": team_service.list_teams(db_path)}
-    return team_service.team_overview(team_id, db_path)
+        return {"teams": shared_teams.everything(db_path)}
+    return team_service.team_overview(*shared_teams.locate(team_id, db_path))
 
 
 def find_team_meeting_times(team_id: int, min_minutes: int = 60, min_members: Optional[int] = None, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
@@ -891,8 +892,9 @@ def find_team_meeting_times(team_id: int, min_minutes: int = 60, min_members: Op
         min_minutes: Shortest useful meeting in minutes.
         min_members: How many members must be free. Omit to require everyone.
     """
-    from rams.services import teams as team_service
-    return team_service.shared_windows(team_id, min_minutes, min_members, db_path)
+    from rams.services import shared_teams, teams as team_service
+    team, place = shared_teams.locate(team_id, db_path)
+    return team_service.shared_windows(team, min_minutes, min_members, place)
 
 
 def add_team_task(team_id: int, title: str, estimated_minutes: int = 60, due_date: Optional[str] = None, owner_id: Optional[int] = None, depends_on_id: Optional[int] = None, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
@@ -907,8 +909,9 @@ def add_team_task(team_id: int, title: str, estimated_minutes: int = 60, due_dat
         owner_id: ID of the member responsible.
         depends_on_id: ID of a team task that must finish first.
     """
-    from rams.services import teams as team_service
-    return team_service.add_task(team_id, title, estimated_minutes, due_date, owner_id, depends_on_id, db_path)
+    from rams.services import shared_teams, teams as team_service
+    team, place = shared_teams.locate(team_id, db_path)
+    return team_service.add_task(team, title, estimated_minutes, due_date, owner_id, depends_on_id, place)
 
 
 def suggest_team_task_owners(team_id: int, db_path: Optional[os.PathLike] = None) -> List[Dict[str, Any]]:
@@ -918,8 +921,8 @@ def suggest_team_task_owners(team_id: int, db_path: Optional[os.PathLike] = None
     Args:
         team_id: ID of the team.
     """
-    from rams.services import teams as team_service
-    return team_service.suggest_owners(team_id, db_path)
+    from rams.services import shared_teams, teams as team_service
+    return team_service.suggest_owners(*shared_teams.locate(team_id, db_path))
 
 
 # Registered tool map

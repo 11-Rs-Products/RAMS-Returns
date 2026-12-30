@@ -34,16 +34,16 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | Page | Use it to |
 |---|---|
 | **Today** | See the one thing to do now, today's schedule and what is due |
-| **Chat** | Add tasks, plan and ask questions in your own words |
+| **Chat** | Add tasks, plan and ask questions in your own words, typed or spoken. RAMS can read its answers aloud |
 | **Tasks** | Add work with a deadline and a rough number of hours |
 | **Week plan** | Say when and how long you like to study (late nights and days off too), get sessions fitted around classes, replan after missing some, export to a calendar |
 | **Routine** | Enter classes, sleep, gym and appointments |
 | **Import** | Read a timetable photo, syllabus PDF or calendar file into your routine and tasks |
 | **Opportunities** | Find hackathons and internships that are still open, see how well they match, check "Do I have time?" and track applications |
 | **Drafts** | Application notes, follow-ups and emails written from your profile. You check, edit and send them |
-| **Team** | Share out work, spot overload, find meeting times |
+| **Team** | Share out work, spot overload, find meeting times. On the website, teammates join with their own accounts |
 | **About me** | See and correct everything RAMS knows about you |
-| **Settings** | Choose the AI, connect Google Calendar and choose which events count, set reminders, export or erase your data, see what RAMS did |
+| **Settings** | Choose the AI, connect Google Calendar and choose which events count, put your plan into it, get reminders on your phone, export or erase your data, see what RAMS did |
 
 ## What to trust
 
@@ -60,7 +60,11 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
   like a password, so it is kept with your API keys and never saved in the database or an export.
 - Pictures, PDFs and text you import are read by Google Gemini, or by NVIDIA for text if you have no Gemini key. Calendar files are
   read on your computer. Nothing is saved until you approve it.
-- Reminders appear only while RAMS is running on your own computer.
+- Phone reminders go through [ntfy](https://ntfy.sh), a free service, up to three days ahead, so they arrive while RAMS is closed. Anyone who knows your channel's
+  name could read them, so RAMS makes it long and random, and you can leave task names out. Reminders on the computer itself need RAMS to be running.
+- Putting your plan into Google Calendar is separate and optional. RAMS may only touch the calendar it makes for that. It needs a [one-time setup](docs/GOOGLE_CALENDAR.md).
+- What you say is turned into text by Google Gemini. RAMS does not keep the recording.
+- In a shared team, teammates see your name, role, skills, team tasks and the hours you are free. They don't see why you are busy.
 
 ## Develop
 

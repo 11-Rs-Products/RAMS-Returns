@@ -15,6 +15,8 @@ DEFAULTS: Dict[str, Any] = {
     "use_tools": True,
     "reminders": True,
     "reminder_minutes": 10,
+    "phone_names": True,  # show task names in phone reminders
+    "read_aloud": False,  # speak the answers in chat
     "use_pace": False,  # plan with the student's real pace instead of their estimates
     # How the student studies; see habits.py.
     "study_start": "07:00",

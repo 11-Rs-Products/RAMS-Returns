@@ -28,12 +28,17 @@ where the UI and the chat both get it and tests can reach it.
 | `opportunities` | Search, saving, refreshing, provenance, duplicates. Reads web pages only as a fallback |
 | `importer` | Calendar files, and saving rows the student approved (`rams/ai/document_reader.py` reads pictures, PDFs and text) |
 | `calendar_sync` | Mirrors online calendars into one-off commitments (`source = 'calendar'`) from a background thread. Read only. Each event name can be busy, study time or ignored (`calendar_choices`) |
-| `reminders` | Desktop notifications from a background thread, each sent once |
+| `background` | The loop that runs the small jobs below for every student, twice a minute |
+| `reminders` | Notifications on the student's own computer, each sent once |
+| `phone` | Phone reminders through ntfy. Hands over three days at a time and moves or cancels them when the plan changes |
+| `google_calendar` | Writes the accepted plan into a calendar of its own in Google. One way. Compares with what is there, so it repairs itself |
 | `pace` | Real time against estimates. Used by planning when the student turns it on |
 | `eligibility`, `ranking` | Rule-based checks and a 100-point score with reasons |
 | `pipeline` | "Do I have time?", an opportunity's tasks and its stage |
 | `drafts` | Notes and emails: what may be said, a check for untraceable claims, the signature. `rams/ai/writer.py` writes them. Nothing sends |
 | `teams` | Members, shared free time, owners, overload |
+| `shared_teams` | Teams between accounts, website only. Each is a small RAMS database, so `teams` works on it unchanged; `locate` checks membership first |
+| `connections` | Ends everything above that reaches outside, before data is erased |
 | `memory`, `profile` | Facts about the student, with history and conflicts |
 | `conversations`, `settings`, `data_export`, `calendar_export` | Storage and export |
 
@@ -81,5 +86,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync, `test_accounts.py` keeping students apart, `test_habits.py` study hours and `test_assist.py` import,
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync, `test_accounts.py` keeping students apart, `test_habits.py` study hours, `test_connections.py` phone reminders and Google Calendar against pretend services, `test_shared_teams.py` shared teams, `test_voice.py` voice and `test_assist.py` import,
 reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

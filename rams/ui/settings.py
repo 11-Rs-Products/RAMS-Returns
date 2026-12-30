@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import platform
 from datetime import datetime, timezone
 
 import streamlit as st
@@ -10,7 +11,7 @@ from rams import accounts
 from rams.ai.chat import DEFAULT_MODEL, RECOMMENDED_MODELS, list_available_models
 from rams.ai.nvidia import DEFAULT_NVIDIA_MODEL
 from rams.ai.runtime import list_action_log
-from rams.services import calendar_sync, reminders
+from rams.services import calendar_sync, connections, google_calendar, phone, reminders
 from rams.services.data_export import erase_everything, export_json
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import get_configured_timezone, today_local
@@ -104,18 +105,18 @@ def _data() -> None:
 
 @st.dialog("Delete your account?")
 def _delete_account() -> None:
-    st.write("This permanently deletes everything RAMS keeps about you on this website, including your saved keys and calendar links, and signs you out. It cannot be undone, so export first if you might want your data.")
+    st.write("This permanently deletes everything RAMS keeps about you on this website, including your saved keys and calendar links, takes you out of shared teams, and signs you out. It cannot be undone, so export first if you might want your data.")
     if st.text_input("Type DELETE to confirm") == "DELETE" and st.button("Delete my account", type="primary", key="really_delete"):
-        calendar_sync.disconnect()  # waits for a sync that is running
+        connections.end_all()
         accounts.delete_account()
         st.logout()
 
 
 @st.dialog("Erase everything?")
 def _erase() -> None:
-    st.write("This permanently deletes your tasks, plans, routine, chats, teams, opportunities, drafts and settings, and disconnects your calendar. It cannot be undone, so export first if you might want them.")
+    st.write("This permanently deletes your tasks, plans, routine, chats, teams, opportunities, drafts and settings, disconnects your calendar and phone, and takes you out of shared teams. It cannot be undone, so export first if you might want them.")
     if st.text_input("Type ERASE to confirm") == "ERASE" and st.button("Erase everything", type="primary"):
-        calendar_sync.disconnect()  # or the next sync would bring the events back
+        connections.end_all()
         erase_everything()
         for key in ("messages", "conversation_id"):
             st.session_state.pop(key, None)
@@ -138,7 +139,69 @@ def _activity() -> None:
                  hide_index=True, width="stretch", column_config={"When": st.column_config.DatetimeColumn(format="D MMM, HH:mm")})
 
 
+def answer_from_google() -> None:
+    """Runs on the front page, where Google sends the student back after they said yes or no."""
+    answer = st.query_params.to_dict()
+    if "state" not in answer or not ("code" in answer or "error" in answer):
+        return
+    st.query_params.clear()
+    try:
+        with st.spinner("Putting your plan into Google Calendar"):
+            done = google_calendar.finish(answer)
+    except ValueError as exc:
+        notify(str(exc), ok=False)
+    notify(f"Google Calendar connected. {done['added']} study session{'s' if done['added'] != 1 else ''} added.")
+
+
+def _write_calendar() -> None:
+    st.subheader("Put my plan into Google Calendar")
+    state = google_calendar.status()
+    if state["error"]:
+        st.warning(escape(state["error"]), icon=":material/warning:")
+    if google_calendar.connected():
+        if state["synced_at"] and not state["error"]:
+            seen = datetime.fromtimestamp(state["synced_at"], get_configured_timezone())
+            st.markdown(f":green[:material/check_circle:] **{google_calendar.NAME}**  \n:gray[:small[Up to date at {seen:%H:%M}{'' if seen.date() == today_local() else f' on {seen.day} {seen:%B}'}]]")
+        st.caption("Sessions appear within a minute of accepting or changing a plan, while RAMS is running. Change them in RAMS: a session you move in Google moves back.")
+        with st.container(horizontal=True):
+            if st.button("Update now", icon=":material/sync:"):
+                try:
+                    with st.spinner("Updating Google Calendar"):
+                        done = google_calendar.sync()
+                except ValueError:
+                    st.rerun()  # the warning above says what went wrong
+                notify(f"Google Calendar is up to date. {done['added']} added, {done['changed']} changed, {done['removed']} removed.")
+            if st.button("Disconnect", key="google_off", type="tertiary"):
+                confirm(f"Stop writing to Google Calendar? The calendar “{google_calendar.NAME}” stays there with what is in it. You can delete it in Google.",
+                        google_calendar.disconnect, "Disconnected.", "Disconnect")
+        return
+    if google_calendar.client():
+        st.write(f"RAMS makes a calendar of its own, “{google_calendar.NAME}”, and keeps your accepted plan in it, so your sessions show up on your phone too.")
+        st.caption("RAMS asks for permission to that one calendar only. It cannot see or change your others.")
+        st.link_button("Connect Google Calendar", google_calendar.begin(st.context.url or "http://localhost:8501"), type="primary", icon=":material/event:")
+        return
+    if accounts.is_website():
+        st.write("This website has not switched this on yet. Until then, use “Add to my calendar” on the Week plan page to download your plan.")
+        return
+    st.write("This needs a free Google client, which takes about ten minutes to create once. Without it, use “Add to my calendar” on the Week plan page to download your plan.")
+    with st.expander("Set up the Google client", icon=":material/build:"):
+        st.markdown("[Step-by-step guide](https://github.com/11-Rs-Products/RAMS-Returns/blob/new/docs/GOOGLE_CALENDAR.md)")
+        with st.form("google_client", border=False):
+            number = st.text_input("Client ID", placeholder="….apps.googleusercontent.com")
+            secret = st.text_input("Client secret", type="password", help="Kept in the .env file on this computer.")
+            if st.form_submit_button("Save"):
+                try:
+                    google_calendar.save_client(number, secret)
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    notify("Saved. You can connect Google Calendar now.")
+
+
 def _calendar() -> None:
+    _write_calendar()
+    st.divider()
+    st.subheader("Plan around my calendar")
     calendars = calendar_sync.status()
     if calendars:
         for c in calendars:
@@ -148,7 +211,7 @@ def _calendar() -> None:
                 _sync(calendar_sync.sync)
             if st.button("Disconnect all" if len(calendars) > 1 else "Disconnect", type="tertiary"):
                 confirm("Disconnect from RAMS? The events and what you chose for them are removed. Nothing changes in the calendar itself.", calendar_sync.disconnect, "Disconnected.", "Disconnect")
-        st.caption(f"RAMS checks every {calendar_sync.EVERY_MINUTES} minutes while it is running. It only reads. To put study sessions in your calendar, use “Add to my calendar” on the Week plan page.")
+        st.caption(f"RAMS checks every {calendar_sync.EVERY_MINUTES} minutes while it is running. Here it only reads.")
         _event_choices()
     else:
         st.write("Optional. Connect Google Calendar if you keep meetings, classes or study time in it, and RAMS will plan around them. RAMS can only read it.")
@@ -220,31 +283,66 @@ def _sync(action) -> None:
 
 def _reminders() -> None:
     settings = get_settings()
+    choices = [5, 10, 15, 30]
+    lead = st.select_slider("Minutes before a study session", choices, settings["reminder_minutes"])
+    if lead != settings["reminder_minutes"]:
+        save_settings({"reminder_minutes": lead})
+        st.rerun()
+    st.caption("You also get one summary a day, at 8:00, of what is due that day and the next.")
+    st.subheader("On my phone")
+    _phone(settings)
+    if accounts.is_website():
+        return
+    st.subheader("On this computer")
     if not reminders.supported():
-        st.write("Notifications work on macOS, and on Linux with `notify-send`. This computer has neither.")
+        st.write("This computer has no way to show them. On Linux, install `notify-send`.")
         return
     on = st.toggle("Show reminders on this computer", settings["reminders"])
     if on != settings["reminders"]:
         save_settings({"reminders": on})
         st.rerun()
-    choices = [5, 10, 15, 30]
-    lead = st.select_slider("Minutes before a study session", choices, settings["reminder_minutes"], disabled=not on)
-    if lead != settings["reminder_minutes"]:
-        save_settings({"reminder_minutes": lead})
-        st.rerun()
-    st.caption("You also get one summary a day, from 8:00, of what is due today and tomorrow. Reminders only arrive while RAMS is running.")
+    st.caption("These only appear while RAMS is running.")
     if st.button("Send a test", disabled=not on):
         if reminders.send("Test reminder", "This is what a RAMS reminder looks like."):
-            st.write("Sent. If nothing appeared, allow notifications for Script Editor in System Settings, under Notifications.")
+            st.write("Sent. If nothing appeared, allow notifications for Script Editor in System Settings, under Notifications."
+                     if platform.system() == "Darwin" else "Sent. If nothing appeared, check that notifications are switched on for this computer.")
         else:
             st.error("This computer refused to show a notification.")
+
+
+def _phone(settings) -> None:
+    channel, host = phone.channel(), phone.server().split("://", 1)[-1]
+    if not channel:
+        st.write("Get reminders on your phone, even when RAMS is closed. They come through **ntfy**, a free app that needs no account.")
+        st.caption(f"RAMS sends the next three days of reminders to {escape(host)}, which passes them to your phone. You can leave task names out.")
+        if st.button("Set up phone reminders", type="primary", icon=":material/phone_iphone:"):
+            phone.connect()
+            st.rerun()
+        return
+    st.markdown("1. Install **ntfy** on your phone: [Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy) or [iPhone](https://apps.apple.com/us/app/ntfy/id1625396347).\n"
+                "2. In the app, tap **+** and type this name exactly" + (f", with `{host}` as the server:" if host != "ntfy.sh" else ":"))
+    st.code(channel, language=None)
+    if "Android" in (st.context.headers.get("User-Agent") or ""):
+        st.link_button("Open in ntfy", f"ntfy://{host}/{channel}", icon=":material/open_in_new:")
+    st.caption("Keep the name to yourself. Anyone who has it can read your reminders.")
+    names = st.toggle("Show task names", settings["phone_names"], help="Off: reminders only say “Study session” and the time.")
+    if names != settings["phone_names"]:
+        save_settings({"phone_names": names})
+        st.rerun()
+    with st.container(horizontal=True):
+        if st.button("Send a test", key="phone_test", icon=":material/send:"):
+            try:
+                phone.send_test()
+                st.write("Sent. It should reach your phone in a few seconds.")
+            except ValueError as exc:
+                st.error(str(exc))
+        if st.button("Turn off", key="phone_off", type="tertiary"):
+            confirm("Stop phone reminders? Setting them up again gives you a new name.", phone.disconnect, "Phone reminders are off.", "Turn off")
 
 
 def render() -> None:
     header("Settings")
     sections = {"AI": _ai, "Calendar": _calendar, "Reminders": _reminders, "Your data": _data, "Activity": _activity}
-    if accounts.is_website():
-        del sections["Reminders"]  # these are notifications from the student's own computer
     for tab, show in zip(st.tabs(list(sections)), sections.values()):
         with tab:
             show()
