@@ -406,6 +406,34 @@ def set_calendar_event_use(event_name: str, treat_as: str) -> Dict[str, Any]:
     return {**result, "note": "New plans follow this. Offer to replan the week if there is a plan."}
 
 
+def set_study_habits(
+    study_from: Optional[str] = None,
+    study_until: Optional[str] = None,
+    hours_per_day: Optional[float] = None,
+    session_minutes: Optional[int] = None,
+    break_minutes: Optional[int] = None,
+    days_off: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Saves how the student likes to study. Every later plan follows it. Give only what they want to change.
+
+    Args:
+        study_from: When they start studying, HH:MM.
+        study_until: When they stop, HH:MM. It may be past midnight, such as 02:00.
+        hours_per_day: The most they want to study in one day.
+        session_minutes: Their longest study session in minutes.
+        break_minutes: Minutes of break between sessions.
+        days_off: Every weekday without study, such as ['sunday']. An empty list means no days off.
+    """
+    from rams.services import habits
+    given = {"study_start": study_from, "study_end": study_until, "study_hours": hours_per_day, "session_minutes": session_minutes,
+             "break_minutes": break_minutes, "days_off": days_off}
+    changes = {key: value for key, value in given.items() if value is not None}
+    if not changes:
+        raise ValueError("Say what to change.")
+    return {"habits": habits.describe(habits.save_habits(changes)), "note": "New plans follow this. Offer to replan the week if there is a plan."}
+
+
 def get_one_time_commitment(commitment_id: int, db_path: Optional[os.PathLike] = None) -> Dict[str, Any]:
     """
     Retrieves details for a specific one-time commitment by its ID.
@@ -486,9 +514,9 @@ def get_weekly_availability_overview(db_path: Optional[os.PathLike] = None) -> D
 
 def generate_weekly_plan(
     week_start_date: Optional[str] = None,
-    session_max_minutes: int = 90,
-    break_minutes: int = 15,
-    max_study_hours_per_day: float = 8.0,
+    session_max_minutes: Optional[int] = None,
+    break_minutes: Optional[int] = None,
+    max_study_hours_per_day: Optional[float] = None,
     db_path: Optional[os.PathLike] = None,
 ) -> Dict[str, Any]:
     """
@@ -500,9 +528,9 @@ def generate_weekly_plan(
     Args:
         week_start_date: 'this week' (from now until Sunday), 'next week', or a Monday as YYYY-MM-DD.
             Use 'this week' when the student says 'plan my week'. Defaults to the coming Monday.
-        session_max_minutes: Maximum length of one study session in minutes. Default 90.
-        break_minutes: Minutes of buffer between consecutive sessions. Default 15.
-        max_study_hours_per_day: Hard ceiling on daily study hours. Default 8.
+        session_max_minutes: Longest study session in minutes, for this plan only. Leave out to use the student's saved habits.
+        break_minutes: Minutes between sessions, for this plan only. Leave out to use the saved habits.
+        max_study_hours_per_day: Most study in a day, for this plan only. Leave out to use the saved habits.
     """
     from rams.services import planning as planning_service
     return planning_service.generate_weekly_plan(
@@ -914,6 +942,7 @@ TOOLS_REGISTRY: Dict[str, Callable[..., Any]] = {
     "create_one_time_commitment": create_one_time_commitment,
     "list_one_time_commitments": list_one_time_commitments,
     "set_calendar_event_use": set_calendar_event_use,
+    "set_study_habits": set_study_habits,
     "get_one_time_commitment": get_one_time_commitment,
     "update_one_time_commitment": update_one_time_commitment,
     "delete_one_time_commitment": delete_one_time_commitment,

@@ -41,8 +41,9 @@ from typing import Dict, List, Optional, Tuple
 
 from rams.db import get_db
 from rams.services.tasks import list_tasks
+from rams.services.habits import get_habits, study_windows
 from rams.services.pace import adjust, get_pace
-from rams.services.settings import get_settings
+from rams.services.settings import DEFAULTS, get_settings
 from rams.timeutil import DAY_MINUTES, due_day_and_cutoff, due_moment, now_local
 from rams.services.availability import (
     list_recurring_schedules,
@@ -110,6 +111,7 @@ def _free_windows(
     free: List[Interval] = []
     cursor = day_start
     for b_start, b_end in merged_blocked:
+        b_start = min(b_start, day_end)  # something later in the day must not stretch the last window
         if b_start > cursor and (b_start - cursor) >= min_window:
             free.append((cursor, b_start))
         cursor = max(cursor, b_end)
@@ -147,6 +149,20 @@ def _time_use(date_from: str, date_to: str, db_path: Optional[os.PathLike] = Non
     }
 
 
+def _open_hours(day: date, habits: Dict, study_hours: List[Interval]) -> List[Interval]:
+    """The student's study hours on a day plus any time they set aside for study, in the order to fill them."""
+    windows = study_windows(day.weekday(), habits)
+    first = min((s for s, _ in windows[:1]), default=0)
+    # With hours such as 18:00 to 02:00, the evening comes before the small hours of the same date.
+    return sorted(_merge_intervals(windows + study_hours), key=lambda w: (w[1] <= first, w[0]))
+
+
+def _habit_options(db_path: Optional[os.PathLike] = None) -> Dict:
+    habits = get_habits(db_path)
+    return {"habits": habits, "session_max": habits["session_minutes"], "break_minutes": habits["break_minutes"],
+            "max_day_minutes": int(habits["study_hours"] * 60)}
+
+
 def _task_urgency_key(task: Dict, now: datetime, deadline_first: bool = False) -> Tuple:
     """Sort key: overdue, due within a day, due within a week, later, undated."""
     prio_w  = PRIORITY_WEIGHT.get(task.get("priority", "medium"), 1)
@@ -174,8 +190,7 @@ def _allocate(
     session_min: int = SESSION_MIN_MINUTES,
     break_minutes: int = BREAK_BETWEEN_SESSIONS_MINUTES,
     max_day_minutes: int = MAX_STUDY_HOURS_PER_DAY * 60,
-    day_start: int = DAY_START_HOUR * 60,
-    day_end: int = DAY_END_HOUR * 60,
+    habits: Optional[Dict] = None,
     fixed: Optional[List[Dict]] = None,
     used_today: int = 0,
     study_time: Tuple[List[Dict], List[Dict]] = ((), ()),
@@ -187,6 +202,7 @@ def _allocate(
     Returns (sessions, available minutes, minutes still unplaced per task).
     """
     left = dict(remaining)
+    habits = habits or DEFAULTS
     session_min = min(session_min, session_max)
     sessions: List[Dict] = []
     available = 0
@@ -195,18 +211,18 @@ def _allocate(
         if current < now.date():
             continue
         day_str = current.isoformat()
-        first_minute, used = day_start, 0
+        first_minute, used = 0, 0
         if current == now.date():
             # Round up to the next quarter hour so nothing is planned in the past.
-            first_minute = max(day_start, -(-(now.hour * 60 + now.minute + 1) // 15) * 15)
+            first_minute = -(-(now.hour * 60 + now.minute + 1) // 15) * 15
             used = used_today
         blocked = _get_blocked_for_date(day_str, recurring, commitments)
         day_fixed = [f for f in (fixed or []) if f["date"] == day_str]
         for f in day_fixed:
             blocked.append((_hhmm_to_min(f["start_time"]) - break_minutes, _hhmm_to_min(f["end_time"]) + break_minutes))
             used += f["duration_minutes"]
-        free = _free_windows(blocked, first_minute, day_end, 1)
         study_hours = _merge_intervals(_get_blocked_for_date(day_str, *study_time))
+        free = [w for s, e in _open_hours(current, habits, study_hours) for w in _free_windows(blocked, max(first_minute, s), e, 1)]
         usable = sum(e - s for s, e in free if e - s >= session_min)
         available += max(0, min(usable, max_day_minutes - used))
 
@@ -640,12 +656,10 @@ def move_session(
 
 def generate_weekly_plan(
     week_start_date: Optional[str] = None,
-    session_max_minutes: int = SESSION_MAX_MINUTES,
+    session_max_minutes: Optional[int] = None,
     session_min_minutes: int = SESSION_MIN_MINUTES,
-    break_minutes: int = BREAK_BETWEEN_SESSIONS_MINUTES,
-    max_study_hours_per_day: float = MAX_STUDY_HOURS_PER_DAY,
-    day_start_hour: int = DAY_START_HOUR,
-    day_end_hour: int = DAY_END_HOUR,
+    break_minutes: Optional[int] = None,
+    max_study_hours_per_day: Optional[float] = None,
     db_path: Optional[os.PathLike] = None,
     now: Optional[datetime] = None,
     fixed_sessions: Optional[List[Dict]] = None,
@@ -658,11 +672,9 @@ def generate_weekly_plan(
     ----------
     week_start_date : 'this week', 'next week', or a date in the week (YYYY-MM-DD).
                       Defaults to the coming Monday. Past days are never planned.
-    session_max_minutes  : Max single session length (default 90).
+    session_max_minutes, break_minutes, max_study_hours_per_day :
+                      For this plan only. Left out, the student's saved study habits apply, as their study hours always do.
     session_min_minutes  : Minimum session length to place (default 30).
-    break_minutes        : Gap between sessions (default 15).
-    max_study_hours_per_day : Hard daily ceiling (default 8h).
-    day_start_hour / day_end_hour : Active window (default 07:00 - 23:00).
     now                  : Override the current local time (for tests).
     fixed_sessions       : Sessions to carry over unchanged, such as ones the student moved.
     keep_active_plan     : Leave the accepted plan active until the new one is approved.
@@ -689,15 +701,19 @@ def generate_weekly_plan(
         if f.get("task_id") is not None:
             task_remaining[f["task_id"]] = max(0, task_remaining[f["task_id"]] - f["duration_minutes"])
 
+    options = _habit_options(db_path)
+    if session_max_minutes is not None:
+        options["session_max"] = session_max_minutes
+    if break_minutes is not None:
+        options["break_minutes"] = break_minutes
+    if max_study_hours_per_day is not None:
+        options["max_day_minutes"] = int(max_study_hours_per_day * 60)
+
     placed, total_available_minutes, task_remaining = _best_allocation(
         schedulable_tasks, task_remaining, ws, 7, now,
         **_time_use(week_start_str, week_end_str, db_path),
-        session_max=session_max_minutes,
+        **options,
         session_min=session_min_minutes,
-        break_minutes=break_minutes,
-        max_day_minutes=int(max_study_hours_per_day * 60),
-        day_start=day_start_hour * 60,
-        day_end=day_end_hour * 60,
         fixed=fixed,
         used_today=_completed_minutes_on(now.date().isoformat(), db_path),
     )
@@ -727,7 +743,7 @@ def generate_weekly_plan(
         if crowded:
             hours = round(sum(task_remaining[t["id"]] for t in crowded) / 60, 1)
             parts.append(f"{hours:g} hours of work does not fit before its deadline or the end of this week: {names(crowded)}. "
-                         "Free up time, move a deadline or lower an estimate.")
+                         "Free up time, study longer each day, move a deadline or lower an estimate.")
         if late:
             parts.append(f"Due before this week starts, and not planned yet: {names(late)}. Plan the current week for these.")
         overload_warning = " ".join(parts)
@@ -835,6 +851,18 @@ def replan_week(db_path: Optional[os.PathLike] = None, now: Optional[datetime] =
     return result
 
 
+def _next_study_time(now: datetime, habits: Dict, study_hours_today: List[Interval]) -> datetime:
+    """When the student's study hours next begin."""
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    for offset in range(8):
+        day = midnight + timedelta(days=offset)
+        for start, _ in sorted(_open_hours(day.date(), habits, study_hours_today if offset == 0 else [])):
+            begins = day.replace(hour=start // 60, minute=start % 60)
+            if begins > now:
+                return begins
+    return now
+
+
 def what_now(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = None) -> Dict:
     """The single most useful thing to do right now, and why."""
     now = now or now_local()
@@ -860,22 +888,35 @@ def what_now(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = No
     tasks, remaining = _open_tasks_and_remaining(db_path)
     tasks = [t for t in tasks if remaining[t["id"]] > 0]
     if not tasks:
+        if not list_tasks(status="all", limit=1, db_path=db_path):
+            return {"action": "free", "title": "What do you need to get done?",
+                    "reason": "Add your first task, and RAMS will find time for it."}
         return {"action": "free", "reason": "You have no unfinished work with time left on it."}
-    next_block = min([b for b, _ in blocked if b > minute], default=DAY_END_HOUR * 60)
+    task = min(tasks, key=lambda t: _task_urgency_key(t, now, True))
+    moment = due_moment(task.get("due_at"), now.tzinfo)
+    habits = get_habits(db_path)
+    study_hours = _merge_intervals(_get_blocked_for_date(today, *time_use["study_time"]))
+    closes = next((e for s, e in _open_hours(now.date(), habits, study_hours) if s <= minute < e), None)
+    if closes is None:
+        opens = _next_study_time(now, habits, study_hours)
+        if not (moment and now < moment <= opens):  # due before then, so study hours can't wait
+            when = "" if opens.date() == now.date() else " tomorrow" if (opens.date() - now.date()).days == 1 else f" on {opens:%A}"
+            return {"action": "rest", "until": opens.strftime("%H:%M"),
+                    "reason": f"This is outside your study hours. They start again{when} at {opens:%H:%M}, and '{task['title']}' comes first."}
+        closes = min(DAY_MINUTES, minute + int((moment - now).total_seconds() // 60))
+    next_block = min([b for b, _ in blocked if b > minute] + [closes])
     room = next_block - minute
     if room < 10:
         return {"action": "rest", "until": _min_to_hhmm(max(next_block, minute)),
                 "reason": "There is not enough free time left to start something useful."}
-    task = min(tasks, key=lambda t: _task_urgency_key(t, now, True))
-    length = min(remaining[task["id"]], SESSION_MAX_MINUTES, room)
+    length = min(remaining[task["id"]], habits["session_minutes"], room)
     due, _ = due_day_and_cutoff(task.get("due_at"), now.tzinfo)
-    moment = due_moment(task.get("due_at"), now.tzinfo)
     if due is None:
         why = f"No deadlines are pressing, and this is {task['priority']} priority"
     elif moment <= now:
-        why = f"It was due {due} and is overdue"
+        why = f"It was due {due:%A} {due.day} {due:%B} and is overdue"
     else:
-        why = f"It has your nearest deadline ({due})"
+        why = f"It has your nearest deadline, {due:%A} {due.day} {due:%B}"
     return {"action": "task", "task_id": task["id"], "title": task["title"], "minutes": length,
             "reason": f"{why}. You are free for {room} minutes and it needs {remaining[task['id']]} more."}
 
@@ -886,7 +927,8 @@ def upcoming_free_minutes(days: int = 7, db_path: Optional[os.PathLike] = None, 
         return None
     now = now or now_local()
     end = now.date() + timedelta(days=days - 1)
-    return _allocate([], {}, now.date(), days, now, **_time_use(now.date().isoformat(), end.isoformat(), db_path))[1]
+    return _allocate([], {}, now.date(), days, now, **_time_use(now.date().isoformat(), end.isoformat(), db_path),
+                     **_habit_options(db_path))[1]
 
 
 def simulate_extra_work(extra_tasks: List[Dict], end: date, db_path: Optional[os.PathLike] = None,
@@ -897,6 +939,7 @@ def simulate_extra_work(extra_tasks: List[Dict], end: date, db_path: Optional[os
     days = max(1, (end - start).days + 1)
     tasks, remaining = _open_tasks_and_remaining(db_path)
     options = dict(
+        **_habit_options(db_path),
         **_time_use(start.isoformat(), end.isoformat(), db_path),
         used_today=_completed_minutes_on(start.isoformat(), db_path),
     )

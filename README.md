@@ -16,6 +16,8 @@ Use it on your own computer, with no account and your data in one file there. Or
 The first start takes a few minutes, because it installs what RAMS needs into a `.venv` folder here. After that it opens in seconds.
 If a Mac refuses to open the file, right-click it and choose **Open**.
 
+RAMS asks three short questions the first time and then makes your first plan. You can skip them.
+
 Planning, tasks, routine and teams work without any API key. For chat, add a
 [Gemini](https://aistudio.google.com/apikey) or [NVIDIA](https://build.nvidia.com) key under **Settings**.
 Hackathon and internship search needs no key.
@@ -34,7 +36,7 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | **Today** | See the one thing to do now, today's schedule and what is due |
 | **Chat** | Add tasks, plan and ask questions in your own words |
 | **Tasks** | Add work with a deadline and a rough number of hours |
-| **Week plan** | Get study sessions fitted around classes, replan after missing some, export to a calendar |
+| **Week plan** | Say when and how long you like to study (late nights and days off too), get sessions fitted around classes, replan after missing some, export to a calendar |
 | **Routine** | Enter classes, sleep, gym and appointments |
 | **Import** | Read a timetable photo, syllabus PDF or calendar file into your routine and tasks |
 | **Opportunities** | Find hackathons and internships that are still open, see how well they match, check "Do I have time?" and track applications |

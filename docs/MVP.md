@@ -26,8 +26,9 @@
 Voice, automatic email or WhatsApp sending, writing to an online calendar, linked team accounts and scholarships.
 
 ## Decisions (change these if you disagree)
-- **Platform:** local-first Streamlit app with SQLite, for one student.
+- **Platform:** Streamlit with SQLite, on one student's computer or as a website for many. Usable on a phone.
 - **Teams:** one student enters teammates' availability. Linking teammates' own accounts comes later.
+- **Study hours:** 07:00 to 23:00 and at most 8 hours a day until the student says otherwise. The first-time setup suggests 09:00 to 22:00 and 4 hours. Hours past midnight belong to the evening before.
 - **Scheduling objective:** leave the least priority-weighted work undone; on a tie, earliest deadline first.
 - **Time zone:** `RAMS_TIMEZONE`, otherwise the computer's own time zone.
 - **Hackathon effort:** 20 hours unless the student changes it, always labelled an assumption.

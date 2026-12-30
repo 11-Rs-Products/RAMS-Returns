@@ -7,10 +7,8 @@ from datetime import timedelta
 from typing import Any, Dict, Optional
 
 from rams.services.availability import ORDERED_WEEKDAYS, list_recurring_schedules
+from rams.services.habits import get_habits, study_windows
 from rams.services.planning import (
-    DAY_END_HOUR,
-    DAY_START_HOUR,
-    MAX_STUDY_HOURS_PER_DAY,
     _free_windows,
     _hhmm_to_min,
     _open_tasks_and_remaining,
@@ -94,12 +92,13 @@ def typical_week(db_path=None) -> Optional[Dict[str, float]]:
     recurring = list_recurring_schedules(db_path=db_path)
     if not recurring:
         return None
+    habits = get_habits(db_path)
     free = busy = 0
     for number, name in enumerate(ORDERED_WEEKDAYS):
         today = [r for r in recurring if name in r["days_list"]]
         spans = [(_hhmm_to_min(r["start_time"]), _hhmm_to_min(r["end_time"])) for r in today]
-        windows = _free_windows(spans, DAY_START_HOUR * 60, DAY_END_HOUR * 60, 30)
-        free += min(MAX_STUDY_HOURS_PER_DAY * 60, sum(b - a for a, b in windows))
+        windows = [w for begin, end in study_windows(number, habits) for w in _free_windows(spans, begin, end, 30)]
+        free += min(habits["study_hours"] * 60, sum(b - a for a, b in windows))
         if number < 5:
             open_time = _free_windows([s for r, s in zip(today, spans) if r["category"] in ("class", "work")], *OFFICE_HOURS, 0)
             busy += OFFICE_HOURS[1] - OFFICE_HOURS[0] - sum(b - a for a, b in open_time)

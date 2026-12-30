@@ -16,6 +16,15 @@ DEFAULTS: Dict[str, Any] = {
     "reminders": True,
     "reminder_minutes": 10,
     "use_pace": False,  # plan with the student's real pace instead of their estimates
+    # How the student studies; see habits.py.
+    "study_start": "07:00",
+    "study_end": "23:00",
+    "study_hours": 8.0,
+    "session_minutes": 90,
+    "break_minutes": 15,
+    "days_off": [],
+    "setup_step": 0,  # first-time setup: 0 not begun, 1 to 3 under way, 4 finished or skipped
+    "hide_setup": False,
 }
 
 

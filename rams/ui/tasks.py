@@ -13,7 +13,7 @@ from rams.ui.common import PRIORITIES, PRIORITY_COLORS, as_date, ask_time_taken,
 STATUS_NAMES = {"pending": "Not started", "in_progress": "In progress", "completed": "Done"}
 
 
-def _add_form() -> None:
+def add_form() -> None:
     with st.form("task_add", clear_on_submit=True):
         title, due, hours, priority, submit = st.columns([4, 2, 1.4, 1.6, 1.1], vertical_alignment="bottom")
         name = title.text_input("Add a task", placeholder="Linear algebra problem set")
@@ -87,7 +87,7 @@ def _pace() -> None:
 def render() -> None:
     header("Tasks")
     ask_time_taken()
-    _add_form()
+    add_form()
     view, search = st.columns([2, 3], vertical_alignment="bottom")
     show = view.segmented_control("Show", ["To do", "Done"], default="To do", key="tasks_show", label_visibility="collapsed") or "To do"
     words = search.text_input("Search", placeholder="Search tasks", label_visibility="collapsed").strip().lower()

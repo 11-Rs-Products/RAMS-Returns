@@ -20,6 +20,8 @@ PAGE_CSS = """<style>
 /* Rows made with row() stay on one line in narrow windows instead of stacking. */
 [class*="st-key-row-"] [data-testid="stHorizontalBlock"]{flex-wrap:nowrap}
 [class*="st-key-row-"] [data-testid="stColumn"]{min-width:0}
+[data-testid="stPageLink"] a,[data-testid="stPageLink"] a *{white-space:normal;overflow:visible}
+@media(max-width:640px){.stMainBlockContainer h1{font-size:1.9rem}}
 </style>"""
 
 
@@ -185,6 +187,10 @@ _GRID_CSS = """<style>
 .wk-e.study{background:rgba(15,148,136,.2);border-color:#0F9488}
 .wk-e.done{background:rgba(15,148,136,.08);border-color:rgba(15,148,136,.45);opacity:.65}
 .wk-e.skipped{background:transparent;border-color:rgba(128,128,128,.4);opacity:.5;text-decoration:line-through}
+.wk-l{display:none}.wk-l h5{margin:.9rem 0 .3rem;padding:0;font-size:.85rem;opacity:.8}.wk-l h5.now{color:#0F9488;opacity:1}
+.wk-l .wk-e{position:static;width:100%;margin-bottom:.3rem;padding:.4rem .6rem;display:flex;gap:.7rem;font-size:.85rem}
+.wk-l .wk-e i{flex:none;width:6.2rem}.wk-l .wk-e b{white-space:normal}
+@media(max-width:640px){.wk{display:none}.wk-l{display:block}.wk-k{padding-left:0}}
 .wk-k{display:flex;gap:1rem;font-size:.78rem;padding:.5rem 0 0 2.6rem;opacity:.8}.wk-k span:before{content:"";display:inline-block;width:.6rem;height:.6rem;border-radius:2px;margin-right:.35rem;background:var(--c)}
 </style>"""
 
@@ -201,14 +207,17 @@ def week_grid(items: Iterable[Dict[str, Any]], week_start: Optional[date] = None
     """
     items = sorted(items, key=lambda i: (i["day"], i["start"]))
     # Sleep would stretch the grid across the night, so show it only where it touches the day.
-    daytime = [i for i in items if _minutes(i["end"]) > 6 * 60 and _minutes(i["start"]) < 23 * 60]
-    first = min([_minutes(i["start"]) // 60 for i in daytime] + [9])
-    first = max(6, first)
+    # Study is always shown, whatever the hour.
+    study = [i for i in items if i["kind"] in ("study", "done", "skipped")]
+    daytime = [i for i in items if i in study or _minutes(i["end"]) > 6 * 60 and _minutes(i["start"]) < 23 * 60]
+    first = max(6, min([_minutes(i["start"]) // 60 for i in daytime] + [9]))
+    first = min([first] + [_minutes(i["start"]) // 60 for i in study])
     last = min(24, max([-(-_minutes(i["end"]) // 60) for i in daytime] + [18]))
-    row = 2.7  # rem per hour
+    row = 2.7 if last - first <= 18 else 1.9  # rem per hour
     today = today_local()
 
     cells = ['<div class="wk-h"></div>']
+    listed = []  # the same week as a list, for phones
     for n in range(7):
         day = week_start + timedelta(days=n) if week_start else None
         name = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][n]
@@ -217,6 +226,12 @@ def week_grid(items: Iterable[Dict[str, Any]], week_start: Optional[date] = None
     hours = "".join(f'<span style="top:{(h - first) * row}rem">{h:02d}</span>' for h in range(first, last))
     cells.append(f'<div class="wk-t" style="{height}">{hours}</div>')
     for n in range(7):
+        day = week_start + timedelta(days=n) if week_start else None
+        rows = "".join(f'<div class="wk-e {i["kind"]}"><i>{i["start"]}–{i["end"]}</i><b>{html.escape(str(i["title"]))}</b></div>' for i in daytime
+                       if i["day"] == n and not (i["kind"] == "routine" and i["start"] == "00:00"))  # last night's sleep
+        if rows and not (day and day < today):
+            name = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][n]
+            listed.append(f'<h5 class="{"now" if day == today else ""}">{name}{f" {day.day}" if day else ""}{" · Today" if day == today else ""}</h5>{rows}')
         blocks, previous_end = [], 0
         for item in (i for i in items if i["day"] == n):
             start, end = max(_minutes(item["start"]), first * 60), min(_minutes(item["end"]), last * 60)
@@ -231,7 +246,7 @@ def week_grid(items: Iterable[Dict[str, Any]], week_start: Optional[date] = None
     kinds = {i["kind"] for i in items}
     names = {"study": ("Study", "#0F9488"), "routine": ("Routine", "#999"), "event": ("One-off", "#D97706")}
     key = "".join(f'<span style="--c:{color}">{label}</span>' for kind, (label, color) in names.items() if kind in kinds)
-    st.html(f'{_GRID_CSS}<div class="wk"><div class="wk-in">{"".join(cells)}</div></div><div class="wk-k">{key}</div>')
+    st.html(f'{_GRID_CSS}<div class="wk"><div class="wk-in">{"".join(cells)}</div></div><div class="wk-l">{"".join(listed)}</div><div class="wk-k">{key}</div>')
 
 
 def busy_items(recurring: List[Dict[str, Any]], commitments: List[Dict[str, Any]], week_start: Optional[date] = None) -> List[Dict[str, Any]]:

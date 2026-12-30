@@ -6,10 +6,11 @@ from typing import Any, Dict, Optional
 
 import streamlit as st
 
-from rams.services import planning
+from rams.services import habits, planning
 from rams.services.availability import list_one_time_commitments, list_recurring_schedules
 from rams.services.calendar_export import plan_to_ics
 from rams.timeutil import today_local
+from rams.ui import study_hours
 from rams.ui.common import (
     as_time, attempt, busy_items, clock, confirm, duration, escape, header, nice_day, notify, page_link, week_grid,
 )
@@ -64,22 +65,20 @@ def render() -> None:
     active: Optional[Dict[str, Any]] = plan if plan and plan["status"] == "active" else None
     with st.container(horizontal=True):
         make = st.button("Replan" if active else "Make a plan", type="secondary" if active else "primary", icon=":material/auto_awesome:")
-        with st.popover("Options", icon=":material/tune:"):
-            longest = st.slider("Longest session (minutes)", 30, 180, 90, 15)
-            rest = st.slider("Break between sessions (minutes)", 0, 60, 15, 5)
-            limit = st.slider("Most study per day (hours)", 1.0, 12.0, 8.0, 0.5)
+        if st.button("Study hours", icon=":material/tune:"):
+            study_hours.dialog(bool(active))
         if active and any(s["status"] == "scheduled" for s in active["sessions"]):
             st.download_button("Add to my calendar", plan_to_ics(active), file_name=f"rams-{active['week_start']}.ics", mime="text/calendar",
                                icon=":material/download:", help="Downloads an .ics file for Google Calendar, Apple Calendar or Outlook.")
     if make:
-        if choice == "This week" and active and (longest, rest, limit) == (90, 15, 8.0):
+        if choice == "This week" and active:
             planning.replan_week()  # also keeps sessions moved by hand
         else:
             keep = [s for s in (active or {}).get("sessions", []) if s["is_manual"] and s["status"] == "scheduled"
                     and s["date"] >= today_local().isoformat()]
-            planning.generate_weekly_plan(day if choice == "Next week" else "this week", session_max_minutes=longest,
-                                          break_minutes=rest, max_study_hours_per_day=limit, keep_active_plan=True, fixed_sessions=keep)
+            planning.generate_weekly_plan(day if choice == "Next week" else "this week", keep_active_plan=True, fixed_sessions=keep)
         st.rerun()
+    st.caption(f"Study {habits.describe(habits.get_habits())}.")
 
     proposal_card(day)
     recurring = list_recurring_schedules()

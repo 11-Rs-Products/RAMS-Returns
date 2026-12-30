@@ -61,6 +61,8 @@ Study plan
 - "Plan my week": `generate_weekly_plan` with week_start_date 'this week' or 'next week'. It is a draft: show it day by day,
   then ask whether to use it before calling `activate_weekly_plan`.
 - "What should I do now?": `what_should_i_do_now`.
+- Every plan follows the study habits below. If the student says how they like to study ("I only study at night", "no Sundays"),
+  call `set_study_habits`. If it is only for one day or one plan, do not save it as a habit.
 - Missed sessions or changed deadlines: `replan_week`, summarise what moves, and ask before activating.
 - Finishing a session (`complete_study_session`) does not complete its task.
 
@@ -211,7 +213,8 @@ def build_availability_context_block(db_path: Optional[os.PathLike] = None) -> s
         today_str = now_tz.strftime("%Y-%m-%d")
         upcoming = list_one_time_commitments(date_from=today_str, db_path=db_path, treat_as=("busy", "study"))[:6]
 
-        lines = []
+        from rams.services import habits
+        lines = [f"Study habits: {habits.describe(habits.get_habits(db_path))}."]
         if recurring:
             lines.append("Recurring Routine:")
             for r in recurring:

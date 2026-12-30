@@ -13,12 +13,12 @@ from streamlit.testing.v1.element_tree import ButtonGroup
 from rams import accounts
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
-from rams.services.settings import save_settings
-from rams.services import calendar_sync, drafts, memory, opportunities, pipeline, planning, tasks
+from rams.services import calendar_sync, drafts, habits, memory, opportunities, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
-from rams.timeutil import today_local
+from rams.services.tasks import create_task
+from rams.timeutil import now_local, today_local
 
 PAGES = ["today", "chat", "tasks", "week", "routine", "import_page", "opportunities", "drafts", "team", "about", "settings"]
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Streamlit's test harness assumes every button group is multi-select; ours pick one option.
 def _indices(group):
     chosen = group.value
-    chosen = [] if chosen is None else [chosen] if isinstance(chosen, str) else chosen
+    chosen = [] if chosen is None else chosen if isinstance(chosen, (list, tuple)) else [chosen]
     return [group.options.index(group.format_func(v)) for v in chosen]
 
 
@@ -58,6 +58,36 @@ class PageTests(unittest.TestCase):
 
     def button(self, page, label):
         return next(b for b in page.button if b.label == label)
+
+    def test_first_time_setup_ends_with_a_plan(self):
+        page = self.open("today")
+        self.assertEqual(page.title[0].value, "Welcome to RAMS")
+        page = self.check(self.button(page, "Continue").click().run())
+        self.assertTrue(habits.are_set())
+        self.check(self.button(self.open("today"), "Continue").click().run())
+        page = self.open("today")
+        self.assertTrue(self.button(page, "Make my plan").disabled)
+        page.text_input[0].input("Physics essay")
+        page = self.check(self.button(page, "Add").click().run())
+        with patch.object(planning, "now_local", return_value=now_local().replace(hour=8) - timedelta(days=today_local().weekday())):
+            page = self.check(self.button(page, "Make my plan").click().run())
+        self.assertNotIn("Set up RAMS", [t.value for t in page.title])
+        self.assertTrue(self.button(page, "Use this plan"))
+
+    def test_setup_can_be_skipped_and_is_not_shown_to_others(self):
+        page = self.check(self.button(self.open("today"), "Skip setup").click().run())
+        self.assertNotEqual(page.title[0].value, "Welcome to RAMS")
+        self.assertNotEqual(self.open("today").title[0].value, "Welcome to RAMS")
+        save_settings({"setup_step": 0})
+        create_task("Already here")
+        self.assertNotEqual(self.open("today").title[0].value, "Welcome to RAMS")
+
+    def test_study_hours_can_be_changed_on_the_week_page(self):
+        self.check(self.button(self.open("week"), "Study hours").click().run())
+        page = AppTest.from_string("from rams.ui import study_hours\nstudy_hours.form('Save', 'Saved.')").run()
+        next(s for s in page.slider if "one day" in s.label).set_value(3.0)
+        self.check(self.button(page, "Save").click().run())
+        self.assertEqual(habits.get_habits()["study_hours"], 3)
 
     def test_every_page_opens_without_data(self):
         for name in PAGES:

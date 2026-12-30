@@ -21,6 +21,7 @@ where the UI and the chat both get it and tests can reach it.
 | Service | Responsibility |
 |---|---|
 | `tasks`, `availability` | Tasks, weekly routine, one-off commitments, input validation |
+| `habits` | When and how much the student studies. The planner, "what now" and every time check read it from here, so no other code should assume study hours |
 | `planning` | Allocates study time, plans, proposals, replanning, "what now", workload simulation |
 | `hackathon_feeds` | Reads the public listings of Unstop and Devpost, including Unstop's internships |
 | `internships` | Pay, weekly hours and fees in a listing, and whether an internship fits around classes |
@@ -80,5 +81,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync, `test_accounts.py` keeping students apart and `test_assist.py` import,
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync, `test_accounts.py` keeping students apart, `test_habits.py` study hours and `test_assist.py` import,
 reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

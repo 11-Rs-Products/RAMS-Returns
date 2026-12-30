@@ -14,9 +14,8 @@ DAYS = availability.ORDERED_WEEKDAYS
 CATEGORIES = ["class", "study", "gym", "sleep", "commute", "work", "personal", "other"]
 
 
-def _add_forms() -> None:
-    weekly, once = st.tabs(["Every week", "Just once"])
-    with weekly.form("routine_add", clear_on_submit=True, border=False):
+def weekly_form() -> None:
+    with st.form("routine_add", clear_on_submit=True, border=False):
         a, b = st.columns([3, 2])
         name = a.text_input("What", placeholder="Physics lecture")
         category = b.selectbox("Type", CATEGORIES, format_func=str.capitalize)
@@ -25,6 +24,12 @@ def _add_forms() -> None:
         start, end = a.time_input("From", time(9)), b.time_input("To", time(10), help="For sleep, 23:00 to 07:00 works.")
         if st.form_submit_button("Add to my week", type="primary"):
             attempt(lambda: availability.create_recurring_schedule(name, list(days), clock(start), clock(end), category), "Added to your week.")
+
+
+def _add_forms() -> None:
+    weekly, once = st.tabs(["Every week", "Just once"])
+    with weekly:
+        weekly_form()
     with once.form("event_add", clear_on_submit=True, border=False):
         a, b = st.columns([3, 2])
         name = a.text_input("What", placeholder="Dentist")

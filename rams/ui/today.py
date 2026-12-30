@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import streamlit as st
 
-from rams.services import planning
+from rams.services import habits, planning
 from rams.services.availability import get_daily_availability, list_recurring_schedules
 from rams.services.profile import get_profile
+from rams.services.settings import get_settings, save_settings
 from rams.services.tasks import analyze_task_deadlines, get_task, list_tasks
 from rams.timeutil import now_local
+from rams.ui import welcome
 from rams.ui.common import ask_time_taken, duration, escape, finish_task, nice_day, notify, page_link, pending_approvals, row
 from rams.ui.week import proposal_card
 
@@ -15,12 +17,13 @@ from rams.ui.week import proposal_card
 def _setup_steps(plan) -> None:
     profile = get_profile()
     steps = [
+        (habits.are_set(), "Say when you like to study", "week"),
         (bool(list_recurring_schedules()), "Import or add your classes and routine", "import"),
         (bool(list_tasks(status="all", limit=1)), "Add what you need to get done", "tasks"),
         (bool(plan), "Make your first week plan", "week"),
-        (bool(profile["education"] and profile["skills"] and profile["interests"]), "Tell RAMS about you, for better hackathon and internship matches", "about"),
+        (bool(profile["education"] and profile["skills"] and profile["interests"]), "Tell RAMS about you, for better matches", "about"),
     ]
-    if all(done for done, _, _ in steps):
+    if all(done for done, _, _ in steps) or get_settings()["hide_setup"]:
         return
     with st.container(border=True):
         st.markdown(f"**Set up RAMS** · {sum(done for done, _, _ in steps)} of {len(steps)} done")
@@ -29,6 +32,9 @@ def _setup_steps(plan) -> None:
                 st.markdown(f":green[:material/check_circle:] :gray[{label}]")
             else:
                 page_link(page, label, "radio_button_unchecked")
+        if st.button("Hide this list", type="tertiary"):
+            save_settings({"hide_setup": True})
+            st.rerun()
 
 
 def _do_now() -> None:
@@ -36,8 +42,11 @@ def _do_now() -> None:
     with st.container(border=True):
         st.caption("DO THIS NOW")
         if card["action"] not in ("task", "session"):
-            st.markdown({"busy": "### You're busy right now", "rest": "### Take a break", "free": "### You're all caught up"}[card["action"]])
-            st.write(card["reason"])
+            title = {"busy": "You're busy right now", "rest": "Take a break", "free": "You're all caught up"}[card["action"]]
+            st.markdown(f"### {card.get('title') or title}")
+            st.write(escape(card["reason"]))
+            if card.get("title"):
+                page_link("tasks", "Add a task", "add")
             return
         st.markdown(f"### {escape(card['title'])}")
         st.write(f"{duration(card['minutes'])}. {card['reason']}")
@@ -45,7 +54,7 @@ def _do_now() -> None:
             if card["action"] == "session" and st.button("Session done", type="primary", icon=":material/check:"):
                 planning.complete_session(card["session_id"])
                 notify("Session done.")
-            if card.get("task_id") and st.button("Whole task finished", type="secondary" if card["action"] == "session" else "primary"):
+            if card.get("task_id") and st.button("Whole task finished" if card["action"] == "session" else "I finished it", type="secondary" if card["action"] == "session" else "primary"):
                 finish_task(get_task(card["task_id"]), "Task finished. Nice work.")
 
 
@@ -57,8 +66,8 @@ def _timeline(day: str, plan) -> None:
     if not rows:
         st.write("Nothing scheduled today.")
     for number, (start, end, title, session) in enumerate(sorted(rows, key=lambda r: r[:2])):
-        when, what, action = row(f"today-{number}", [2, 5, 2])
-        when.markdown(f":gray[{start}–{end}]")
+        when, what, action = row(f"today-{number}", [2.6, 5, 2])
+        when.markdown(f":gray[:small[{start}–{end}]]")
         if session is None:
             what.markdown(escape(title))
         elif session["status"] == "scheduled":
@@ -86,6 +95,10 @@ def _deadlines() -> None:
 
 
 def render() -> None:
+    new = welcome.step()
+    if new:
+        welcome.render(new)
+        return
     now = now_local()
     day = now.date().isoformat()
     st.title(f"{now:%A}, {now.day} {now:%B}")

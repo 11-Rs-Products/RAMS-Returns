@@ -26,7 +26,7 @@ Tests:
 22. get_unscheduled_tasks returns tasks not covered by current plan.
 23. Tool registry contains all new planning tools.
 24. execute_tool('generate_weekly_plan') returns success=True.
-25. Day-boundary: sessions never placed before day_start_hour or after day_end_hour.
+25. Day-boundary: sessions never placed outside the study hours.
 26. max_study_hours_per_day ceiling is respected per day.
 27. Session notes contain task priority and due date.
 28. Plans for different weeks do not interfere with each other.
@@ -452,7 +452,7 @@ class TestPlannerCore(unittest.TestCase):
     def test_25_day_boundary_respected(self):
         self._create_task("Boundary task", mins=120)
         result = generate_weekly_plan(
-            day_start_hour=DAY_START_HOUR, day_end_hour=DAY_END_HOUR, db_path=TEST_DB
+            db_path=TEST_DB
         )
         for sess in result["sessions"]:
             self.assertGreaterEqual(

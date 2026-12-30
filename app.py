@@ -6,7 +6,7 @@ import streamlit as st
 
 from rams.db import init_db
 from rams.services import calendar_sync, reminders
-from rams.ui import about, chat, common, drafts, import_page, opportunities, routine, settings, signin, tasks, team, today, week
+from rams.ui import about, chat, common, drafts, import_page, opportunities, routine, settings, signin, tasks, team, today, week, welcome
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -56,4 +56,6 @@ st.html(common.PAGE_CSS)
 common.register_pages(registry)
 signin.sidebar()
 common.show_notices()
+if current is not registry["today"]:
+    welcome.resume_link()
 current.run()
