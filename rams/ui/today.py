@@ -95,12 +95,18 @@ def render() -> None:
 
     _do_now()
     if not proposal_card(day):
-        missed = planning.get_missed_sessions()
-        if missed:
+        missed, clashes = planning.get_missed_sessions(), planning.get_clashing_sessions()
+        if missed or clashes:
             with st.container(border=True):
-                many = len(missed) != 1
-                st.markdown(f":material/history: You missed {len(missed)} session{'s' if many else ''}. "
-                            f"RAMS can move that work into the time you have left this week.")
+                if missed:
+                    st.markdown(f":material/history: You missed {len(missed)} session{'s' if len(missed) != 1 else ''}. "
+                                f"RAMS can move that work into the time you have left this week.")
+                for s in clashes[:3]:
+                    day_name = nice_day(s["date"])
+                    st.markdown(f":material/event_busy: **{escape(s.get('task_title') or 'Study')}** "
+                                f"({day_name.lower() if day_name in ('Today', 'Tomorrow') else day_name}, {s['start_time']}) now clashes with {escape(s['clashes_with'])}.")
+                if len(clashes) > 3:
+                    st.caption(f"And {len(clashes) - 3} more.")
                 if st.button("Replan my week", type="primary"):
                     planning.replan_week()
                     st.rerun()

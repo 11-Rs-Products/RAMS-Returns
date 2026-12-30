@@ -1,12 +1,12 @@
 """Weekly routine and one-off commitments: the time RAMS must plan around."""
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, time, timedelta
 from typing import Any, Dict
 
 import streamlit as st
 
-from rams.services import availability
+from rams.services import availability, calendar_sync
 from rams.timeutil import today_local
 from rams.ui.common import as_time, attempt, busy_items, clock, confirm, escape, header, nice_day, page_link, week_grid
 
@@ -92,6 +92,19 @@ def render() -> None:
         st.subheader("Coming up")
         if not events:
             st.write("No one-off commitments.")
+        if calendar_sync.links():
+            page_link("settings", "Calendar connected", "sync")
+        else:
+            page_link("settings", "Connect Google Calendar", "add_link")
+        soon = (today_local() + timedelta(days=14)).isoformat()
+        later = [c for c in events if c["source"] == "calendar" and c["date"] > soon]
         for c in events:
+            if c in later:
+                continue
+            if c["source"] == "calendar":
+                st.markdown(f"**{escape(c['activity_name'])}**  \n:gray[:small[{nice_day(c['date'])} · {c['start_time']}–{c['end_time']} · from your calendar]]")
+                continue
             _row(f"**{escape(c['activity_name'])}**  \n:gray[:small[{nice_day(c['date'])} · {c['start_time']}–{c['end_time']}]]", f"c{c['id']}", lambda c=c: _edit_event(c),
                  lambda c=c: availability.delete_one_time_commitment(c["id"], confirmed=True), c["activity_name"])
+        if later:
+            st.caption(f"And {len(later)} more from your calendar after the next two weeks.")

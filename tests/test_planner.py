@@ -484,10 +484,10 @@ class TestPlannerCore(unittest.TestCase):
     # ── Test 27: Session notes contain priority and due ───────────────────────
 
     def test_27_session_notes(self):
-        self._create_task("Annotated", mins=60, priority="high", due_offset_days=3)
+        # The default is next week's plan, so the task must be due after next Monday whatever today is.
+        self._create_task("Annotated", mins=60, priority="high", due_offset_days=10)
         result = generate_weekly_plan(db_path=TEST_DB)
-        if not result["sessions"]:
-            self.skipTest("No sessions generated")
+        self.assertTrue(result["sessions"])
         for s in result["sessions"]:
             notes = s.get("notes", "")
             self.assertIn("priority", notes.lower())

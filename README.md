@@ -44,7 +44,7 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
 | **Drafts** | Application notes, follow-ups and emails written from your profile. You check, edit and send them |
 | **Team** | Share out work, spot overload, find meeting times |
 | **About me** | See and correct everything RAMS knows about you |
-| **Settings** | Choose the AI, set reminders, export or erase your data, see what RAMS did |
+| **Settings** | Choose the AI, connect Google Calendar, set reminders, export or erase your data, see what RAMS did |
 
 ## What to trust
 
@@ -57,6 +57,8 @@ DATABASE_PATH=demo.db python3 -m streamlit run app.py
   Writing one sends your profile, the listing and your request to the AI provider you chose.
 - Hackathon and internship details come from the public listings of Unstop and Devpost. Check them on the official page before you rely on them.
 - RAMS warns when an internship's text asks for a fee, but it cannot tell whether a company is genuine. Look it up before you share documents or money.
+- Google Calendar is read through its private iCal link, every 15 minutes while RAMS runs. RAMS cannot change your calendar. The link works
+  like a password, so it stays in `.env` and is never saved in the database or an export.
 - Pictures, PDFs and text you import are read by Google Gemini, or by NVIDIA for text if you have no Gemini key. Calendar files are
   read on your computer. Nothing is saved until you approve it.
 - Reminders appear only while RAMS is running.

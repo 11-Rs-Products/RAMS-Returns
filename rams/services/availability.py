@@ -558,6 +558,8 @@ def update_one_time_commitment(
     existing = get_one_time_commitment(commitment_id, db_path=db_path)
     if not existing:
         raise ValueError(f"One-time commitment #{commitment_id} not found.")
+    if existing["source"] == "calendar":
+        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there and RAMS will follow.")
 
     new_title = activity_name.strip() if activity_name is not None else existing["activity_name"]
     if not new_title:
@@ -597,6 +599,8 @@ def delete_one_time_commitment(
     existing = get_one_time_commitment(commitment_id, db_path=db_path)
     if not existing:
         raise ValueError(f"One-time commitment #{commitment_id} not found.")
+    if existing["source"] == "calendar":
+        raise ValueError(f"'{existing['activity_name']}' comes from your calendar. Change it there and RAMS will follow.")
 
     if not confirmed:
         return {

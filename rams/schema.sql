@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS one_time_commitments (
     date TEXT NOT NULL,
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
+    source TEXT,                            -- 'calendar' when synced; otherwise added by the student
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -411,4 +412,13 @@ CREATE TABLE IF NOT EXISTS drafts (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (opportunity_id) REFERENCES opportunities (id) ON DELETE SET NULL
+);
+
+-- The last calendar sync. The private link itself is only in .env.
+CREATE TABLE IF NOT EXISTS calendar_sync (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    synced_at TEXT,
+    events INTEGER NOT NULL DEFAULT 0,
+    whole_days INTEGER NOT NULL DEFAULT 0,
+    error TEXT
 );

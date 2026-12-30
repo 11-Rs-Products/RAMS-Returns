@@ -25,29 +25,55 @@ def empty() -> Dict[str, List[Dict[str, Any]]]:
 
 # ── Calendar files ──────────────────────────────────────────────────────
 
-def _moment(params: str, value: str) -> Tuple[datetime, bool]:
-    """(local time, is it a whole day)."""
+def stamp(params: str, value: str) -> Tuple[datetime, bool]:
+    """(time in the zone the file names, if any; is it a whole day)."""
     if re.fullmatch(r"\d{8}", value):
         return datetime.strptime(value, "%Y%m%d"), True
     parsed = datetime.strptime(value.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
     zone = re.search(r"TZID=\"?([^;:\"]+)", params)
-    source = None
     if value.endswith("Z"):
-        source = timezone.utc
-    elif zone:
+        return parsed.replace(tzinfo=timezone.utc), False
+    if zone:
         try:
-            source = ZoneInfo(zone.group(1))
+            return parsed.replace(tzinfo=ZoneInfo(zone.group(1))), False
         except (KeyError, ValueError, OSError):
             pass  # an unknown zone name: read the time as written
-    if source:
-        parsed = parsed.replace(tzinfo=source).astimezone(get_configured_timezone()).replace(tzinfo=None)
     return parsed, False
 
 
-def _length(value: str) -> timedelta:
+def local(when: datetime) -> datetime:
+    return when.astimezone(get_configured_timezone()).replace(tzinfo=None) if when.tzinfo else when
+
+
+def moment(params: str, value: str) -> Tuple[datetime, bool]:
+    """(local time, is it a whole day)."""
+    parsed, whole_day = stamp(params, value)
+    return local(parsed), whole_day
+
+
+def length(value: str) -> timedelta:
     match = re.fullmatch(r"P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:\d+S)?)?", value)
     weeks, days, hours, minutes = (int(g or 0) for g in match.groups()) if match else (0, 0, 0, 0)
     return timedelta(weeks=weeks, days=days, hours=hours, minutes=minutes)
+
+
+def event_fields(text: str) -> List[Dict[str, List[Tuple[str, str]]]]:
+    """Each event as {field: [(parameters, value), ...]}."""
+    events = []
+    text = re.sub(r"\r?\n[ \t]", "", text)  # long lines are folded
+    for block in re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", text, re.S):
+        fields: Dict[str, List[Tuple[str, str]]] = {}
+        block = re.sub(r"BEGIN:VALARM.*?END:VALARM", "", block, flags=re.S)
+        for line in block.splitlines():
+            match = re.match(r"([A-Z-]+)((?:;[^:\"]*(?:\"[^\"]*\")?)*):(.*)", line)
+            if match:
+                fields.setdefault(match.group(1), []).append((match.group(2), match.group(3).strip()))
+        events.append(fields)
+    return events
+
+
+def event_name(fields: Dict[str, List[Tuple[str, str]]]) -> str:
+    return re.sub(r"\\([,;\\])", r"\1", fields.get("SUMMARY", [("", "")])[0][1].replace("\\n", " ")).strip()
 
 
 def parse_ics(text: str) -> Dict[str, List[Dict[str, Any]]]:
@@ -55,25 +81,19 @@ def parse_ics(text: str) -> Dict[str, List[Dict[str, Any]]]:
         raise ValueError("This is not a calendar file.")
     result, single = empty(), []
     today = today_local()
-    text = re.sub(r"\r?\n[ \t]", "", text)  # long lines are folded
-    for block in re.findall(r"BEGIN:VEVENT\r?\n(.*?)END:VEVENT", text, re.S):
-        fields: Dict[str, Tuple[str, str]] = {}
-        block = re.sub(r"BEGIN:VALARM.*?END:VALARM", "", block, flags=re.S)
-        for line in block.splitlines():
-            match = re.match(r"([A-Z-]+)((?:;[^:\"]*(?:\"[^\"]*\")?)*):(.*)", line)
-            if match:
-                fields.setdefault(match.group(1), (match.group(2), match.group(3).strip()))
-        name = re.sub(r"\\([,;\\])", r"\1", fields.get("SUMMARY", ("", ""))[1].replace("\\n", " ")).strip()
+    for every in event_fields(text):
+        fields = {key: values[0] for key, values in every.items()}
+        name = event_name(every)
         if not name or "DTSTART" not in fields or fields.get("STATUS", ("", ""))[1] == "CANCELLED":
             continue
         try:
-            start, whole_day = _moment(*fields["DTSTART"])
+            start, whole_day = moment(*fields["DTSTART"])
             if "DTEND" in fields:
-                end = _moment(*fields["DTEND"])[0]
+                end = moment(*fields["DTEND"])[0]
             else:
-                end = start + _length(fields.get("DURATION", ("", ""))[1])
+                end = start + length(fields.get("DURATION", ("", ""))[1])
             rule = dict(p.split("=", 1) for p in fields.get("RRULE", ("", ""))[1].split(";") if "=" in p)
-            until = _moment("", rule["UNTIL"])[0].date() if rule.get("UNTIL") else None
+            until = moment("", rule["UNTIL"])[0].date() if rule.get("UNTIL") else None
         except ValueError:
             continue
         if rule.get("FREQ") in ("WEEKLY", "DAILY") and not whole_day:

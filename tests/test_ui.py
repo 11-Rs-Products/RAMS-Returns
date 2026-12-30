@@ -12,7 +12,7 @@ from streamlit.testing.v1.element_tree import ButtonGroup
 
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
-from rams.services import drafts, memory, opportunities, pipeline, planning, tasks
+from rams.services import calendar_sync, drafts, memory, opportunities, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
 from rams.services.settings import get_settings, save_settings
@@ -144,6 +144,18 @@ class PageTests(unittest.TestCase):
         self.check(page.text_area(key=f"db_{saved['id']}").input("I know Python.").run())
         self.assertEqual(drafts.list_drafts()[0]["body"], "I know Python.")
         self.assertIsNotNone(page.button(key=f"dd_{saved['id']}"))
+
+    def test_connect_calendar_from_settings(self):
+        text = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Exam\r\nDTSTART:{today_local() + timedelta(days=1):%Y%m%d}T100000\r\nDURATION:PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR"
+        with patch.dict("os.environ", {"CALENDAR_ICS_URL": ""}), patch.object(calendar_sync, "ENV_FILE", Path(self.folder.name) / ".env"), \
+                patch.object(calendar_sync, "_fetch", return_value=text.encode()):
+            page = self.open("settings")
+            next(t for t in page.text_input if t.label == "Private calendar link").input("https://example.com/a.ics")
+            page = self.check(self.button(page, "Connect").click().run())
+            self.assertIn("1 calendar connected", " ".join(m.value for m in page.markdown))
+            self.assertIn("from your calendar", " ".join(m.value for m in self.open("routine").markdown))
+            calendar_sync.disconnect()
+            self.assertNotIn("from your calendar", " ".join(m.value for m in self.open("routine").markdown))
 
     def test_profile_form_saves(self):
         page = self.open("about")

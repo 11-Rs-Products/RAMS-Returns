@@ -49,6 +49,7 @@ from rams.services.availability import (
     list_one_time_commitments,
     ORDERED_WEEKDAYS,
     get_daily_availability,
+    times_overlap,
 )
 
 # ---------------------------------------------------------------------------
@@ -772,6 +773,23 @@ def get_missed_sessions(db_path: Optional[os.PathLike] = None, now: Optional[dat
     if not plan or plan["status"] != "active":
         return []
     return [s for s in plan["sessions"] if s["status"] == "scheduled" and _is_past(s, now)]
+
+
+def get_clashing_sessions(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = None) -> List[Dict]:
+    """Sessions still ahead in this week's accepted plan that now overlap a one-off commitment."""
+    now = now or now_local()
+    today = now.date().isoformat()
+    plan = get_plan_covering(today, db_path=db_path)
+    if not plan or plan["status"] != "active":
+        return []
+    busy = list_one_time_commitments(date_from=today, date_to=plan["week_end"], db_path=db_path)
+    found = []
+    for s in plan["sessions"]:
+        if s["status"] == "scheduled" and s["date"] >= today and not _is_past(s, now):
+            hit = next((c for c in busy if c["date"] == s["date"] and times_overlap(s["start_time"], s["end_time"], c["start_time"], c["end_time"])), None)
+            if hit:
+                found.append({**s, "clashes_with": hit["activity_name"]})
+    return found
 
 
 def replan_week(db_path: Optional[os.PathLike] = None, now: Optional[datetime] = None) -> Dict:

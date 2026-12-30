@@ -9,11 +9,11 @@ import streamlit as st
 from rams.ai.chat import DEFAULT_MODEL, RECOMMENDED_MODELS, list_available_models
 from rams.ai.nvidia import DEFAULT_NVIDIA_MODEL
 from rams.ai.runtime import list_action_log
-from rams.services import reminders
+from rams.services import calendar_sync, reminders
 from rams.services.data_export import erase_everything, export_json
 from rams.services.settings import get_settings, save_settings
 from rams.timeutil import get_configured_timezone, today_local
-from rams.ui.common import header, notify
+from rams.ui.common import confirm, escape, header, notify
 
 PROVIDERS = {"gemini": ("Google Gemini", "GEMINI_API_KEY"), "nvidia": ("NVIDIA Nemotron", "NVIDIA_API_KEY")}
 
@@ -86,8 +86,9 @@ def _data() -> None:
 
 @st.dialog("Erase everything?")
 def _erase() -> None:
-    st.write("This permanently deletes your tasks, plans, routine, chats, teams, opportunities and settings. It cannot be undone, so export first if you might want them.")
+    st.write("This permanently deletes your tasks, plans, routine, chats, teams, opportunities, drafts and settings, and disconnects your calendar. It cannot be undone, so export first if you might want them.")
     if st.text_input("Type ERASE to confirm") == "ERASE" and st.button("Erase everything", type="primary"):
+        calendar_sync.disconnect()  # or the next sync would bring the events back
         erase_everything()
         for key in ("messages", "conversation_id"):
             st.session_state.pop(key, None)
@@ -108,6 +109,52 @@ def _activity() -> None:
     st.dataframe([{"When": local(r["created_at"]), "Action": r["tool"].replace("_", " ").capitalize(), "Result": results.get(r["status"], r["status"]),
                    "You approved": bool(r["confirmed_by_user"]), "Detail": r["detail"] or "", "Inputs": r["args_json"]} for r in rows],
                  hide_index=True, width="stretch", column_config={"When": st.column_config.DatetimeColumn(format="D MMM, HH:mm")})
+
+
+def _calendar() -> None:
+    links = calendar_sync.links()
+    if links:
+        state = calendar_sync.status() or {}
+        when = ""
+        if state.get("synced_at"):
+            seen = datetime.strptime(state["synced_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(get_configured_timezone())
+            when = f", last read {seen:%H:%M}" + ("" if seen.date() == today_local() else f" on {seen.day} {seen:%B}")
+        st.markdown(f":green[:material/check_circle:] {len(links)} calendar{'s' if len(links) != 1 else ''} connected{when}")
+        if state.get("error"):
+            st.warning(f"{escape(state['error'])} RAMS is using what it read before.")
+        if state.get("synced_at"):
+            left_out = f" All-day entries ({state['whole_days']}) are left out, because they rarely mean you're busy all day." if state["whole_days"] else ""
+            st.write(f"RAMS plans around {state['events']} event{'s' if state['events'] != 1 else ''} in the next {calendar_sync.DAYS_AHEAD} days.{left_out}")
+        with st.container(horizontal=True):
+            if st.button("Sync now", icon=":material/sync:", type="primary"):
+                _sync(calendar_sync.sync)
+            if st.button("Disconnect", type="tertiary"):
+                confirm("Disconnect your calendar? Its events are removed from RAMS. Nothing changes in the calendar itself.", calendar_sync.disconnect, "Disconnected.", "Disconnect")
+        st.caption(f"RAMS checks every {calendar_sync.EVERY_MINUTES} minutes while it is running. It only reads. To put study sessions in your calendar, use “Add to my calendar” on the Week plan page.")
+    else:
+        st.write("Connect Google Calendar and RAMS will never plan study over what's in it. RAMS can only read it.")
+        st.markdown("1. On a computer, open [Google Calendar settings](https://calendar.google.com/calendar/r/settings).\n"
+                    "2. On the left, under **Settings for my calendars**, choose your calendar.\n"
+                    "3. Scroll to **Integrate calendar** and copy **Secret address in iCal format**.\n"
+                    "4. Paste it below.")
+        st.caption("If your college account doesn't show that address, the college has switched it off. Outlook and Apple calendars work too, with their published .ics link.")
+    with st.expander("Connect another", expanded=False) if links else st.container():
+        with st.form("calendar_link", border=False, clear_on_submit=False):
+            link = st.text_input("Private calendar link", type="password", placeholder="https://calendar.google.com/calendar/ical/…/basic.ics",
+                                 help="Anyone with this link can read your calendar, so don't share it. It is kept in the .env file on this computer, next to your API keys.")
+            if st.form_submit_button("Connect", type="primary"):
+                _sync(lambda: calendar_sync.connect(link))
+    st.caption("When you chat, RAMS may send your next few events to your AI provider, as it does with your schedule. You can turn that off under AI.")
+
+
+def _sync(action) -> None:
+    try:
+        with st.spinner("Reading your calendar"):
+            result = action()
+    except (ValueError, OSError) as exc:
+        st.error(str(exc) if isinstance(exc, ValueError) else "RAMS could not save the link in its .env file.")
+        return
+    notify(f"Calendar read. {result['added']} added, {result['removed']} removed.")
 
 
 def _reminders() -> None:
@@ -134,9 +181,11 @@ def _reminders() -> None:
 
 def render() -> None:
     header("Settings")
-    ai, alerts, data, activity = st.tabs(["AI", "Reminders", "Your data", "Activity"])
+    ai, calendar, alerts, data, activity = st.tabs(["AI", "Calendar", "Reminders", "Your data", "Activity"])
     with ai:
         _ai()
+    with calendar:
+        _calendar()
     with alerts:
         _reminders()
     with data:

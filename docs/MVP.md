@@ -19,11 +19,11 @@
 | Opportunities | Unstop and Devpost discovery, eligibility, ranking, capacity check, pipeline stages |
 | Teams | Members, weekly availability, shared windows, task owners, dependencies, overload |
 | Trust | Confirm button for destructive or bulk actions, action log, no false success messages |
-| Calendar | `.ics` export |
+| Calendar | `.ics` export, and reading Google, Apple or Outlook calendars through a private link |
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now
-Voice, automatic email or WhatsApp sending, live calendar sync, team logins and scholarships.
+Voice, automatic email or WhatsApp sending, writing to an online calendar, team logins and scholarships.
 
 ## Decisions (change these if you disagree)
 - **Platform:** local-first Streamlit app with SQLite, for one student.
@@ -43,6 +43,6 @@ Voice, automatic email or WhatsApp sending, live calendar sync, team logins and 
 - 5 to 10 students use it for two weeks, and at least half replan in week two.
 
 ## After the MVP
-Done: timetable and syllabus import, reminders, learned time estimates, internships, application and email drafts.
+Done: timetable and syllabus import, reminders, learned time estimates, internships, application and email drafts, calendar reading.
 
-Next: Google Calendar sync, then voice. Scholarships need a source: Unstop lists almost none.
+Next: voice. Writing study sessions into Google Calendar needs a Google sign-in key. Scholarships need a source: Unstop lists almost none.
