@@ -122,7 +122,8 @@ class PrivateValueTests(WebsiteCase):
             stored = b"".join(p.read_bytes() for p in accounts.folder().iterdir())
             self.assertNotIn(b"asha-key", stored)
             self.assertNotIn(b"s3cret", stored)
-            self.assertEqual((accounts.folder() / "private").stat().st_mode & 0o077, 0)
+            if os.name == "posix":  # Windows has no such permissions, and the website runs on Linux
+                self.assertEqual((accounts.folder() / "private").stat().st_mode & 0o077, 0)
             accounts.save_secret("GEMINI_API_KEY", "")
             self.assertEqual((accounts.get_secret("GEMINI_API_KEY"), len(calendar_sync.links())), ("", 1))
             with patch.dict(os.environ, {"RAMS_SECRET": "t" * 40}), self.assertLogs("rams.accounts", "ERROR"):

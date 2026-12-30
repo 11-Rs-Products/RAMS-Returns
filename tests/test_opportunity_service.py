@@ -50,9 +50,9 @@ class OpportunityServiceTests(unittest.TestCase):
     def test_database_creation_and_migration_are_safe(self):
         init_db(db_path=self.db_path)
         init_db(db_path=self.db_path)
-        tables = {r[0] for r in get_connection(self.db_path).execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.assertIn("opportunities", tables); self.assertIn("opportunity_sources", tables)
         conn = get_connection(self.db_path)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn("opportunities", tables); self.assertIn("opportunity_sources", tables)
         columns = {r[1] for r in conn.execute("PRAGMA table_info(opportunities)")}
         self.assertTrue({"application_deadline", "submission_deadline", "results_announcement_date", "format", "eligible_education_levels", "eligible_regions", "prize_information", "extraction_confidence"}.issubset(columns))
         conn.close()

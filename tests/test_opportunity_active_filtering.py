@@ -6,7 +6,7 @@ import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
 
-from rams.db import get_connection, init_db
+from rams.db import get_db, init_db
 from rams.services.eligibility import evaluate_eligibility
 from rams.services.opportunities import save_opportunity
 from rams.services.ranking import list_deadline_unknown_opportunities, list_ranked_opportunities, rank_student_opportunities
@@ -34,7 +34,8 @@ class ActiveOpportunityFilteringTests(unittest.TestCase):
         result = rank_student_opportunities(active_only=True, db_path=self.db_path)
         self.assertEqual(0, result["count"])
         self.assertEqual("closed", evaluate_eligibility(opp["id"], db_path=self.db_path)["application_availability"])
-        self.assertEqual(1, get_connection(self.db_path).execute("SELECT COUNT(*) FROM opportunities").fetchone()[0])
+        with get_db(self.db_path) as conn:
+            self.assertEqual(1, conn.execute("SELECT COUNT(*) FROM opportunities").fetchone()[0])
 
     def test_past_application_is_not_active_even_when_event_is_future(self):
         opp = self.save("Expired application", application_deadline=(date.today() - timedelta(days=2)).isoformat(), event_start_date=(date.today() + timedelta(days=45)).isoformat())
