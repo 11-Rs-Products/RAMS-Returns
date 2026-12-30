@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
+from rams import accounts
 from rams.db import get_db
 from rams.services.pipeline import get_pipeline
 from rams.services.planning import get_plan_covering
@@ -67,7 +68,8 @@ def _claim(key: str, db_path=None) -> bool:
 
 
 def supported() -> bool:
-    return platform.system() == "Darwin" or shutil.which("notify-send") is not None
+    """Only on the student's own computer. A website cannot reach their screen this way."""
+    return not accounts.is_website() and (platform.system() == "Darwin" or shutil.which("notify-send") is not None)
 
 
 def send(title: str, body: str) -> bool:
@@ -105,5 +107,5 @@ def _loop() -> None:
 
 def start() -> None:
     """Starts the background check once per running app."""
-    if os.getenv("RAMS_REMINDERS", "on").strip().lower() != "off" and _started.acquire(blocking=False):
+    if not accounts.is_website() and os.getenv("RAMS_REMINDERS", "on").strip().lower() != "off" and _started.acquire(blocking=False):
         threading.Thread(target=_loop, name="rams-reminders", daemon=True).start()

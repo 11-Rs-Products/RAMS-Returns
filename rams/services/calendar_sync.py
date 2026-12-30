@@ -1,40 +1,41 @@
 """Reads the student's online calendar through its private iCal link, so plans avoid what is on it. One way: nothing is written back.
 
-The link works like a password. It lives in .env, and never in the database, an export, a log or an error message.
+The link works like a password. It is kept with the AI keys (see accounts.py), and never in the database, an export, a log or an error message.
 """
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import os
 import re
+import socket
 import threading
 import time
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from dateutil.rrule import rrulestr
-from dotenv import set_key, unset_key
 
-from rams.db import get_db
+from rams import accounts
+from rams.db import get_db, init_db
 from rams.services.availability import list_one_time_commitments
 from rams.services.importer import event_fields, event_name, length, local, moment, stamp
 from rams.timeutil import today_local
 
 logger = logging.getLogger(__name__)
 VARIABLE = "CALENDAR_ICS_URL"
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 DAYS_AHEAD = 60
 EVERY_MINUTES = 15
 MAX_BYTES = 20_000_000
 TREATMENTS = ("busy", "study", "ignore")
 _started = threading.Lock()
-_syncing = threading.Lock()
+_syncing: Dict[str, threading.Lock] = defaultdict(threading.Lock)  # one per student
 
 Event = Tuple[str, str, str, str]  # name, date, start, end
 
@@ -42,7 +43,7 @@ Event = Tuple[str, str, str, str]  # name, date, start, end
 # ── The link ────────────────────────────────────────────────────────────
 
 def links() -> List[str]:
-    return os.getenv(VARIABLE, "").split()
+    return accounts.get_secret(VARIABLE).split()
 
 
 def check_link(link: str) -> str:
@@ -63,28 +64,21 @@ def _id(link: str) -> str:
 
 
 def _remember(wanted: List[str]) -> None:
-    ENV_FILE.touch(mode=0o600, exist_ok=True)
-    if wanted:
-        set_key(str(ENV_FILE), VARIABLE, " ".join(wanted))
-        os.environ[VARIABLE] = " ".join(wanted)
-    else:
-        if VARIABLE in ENV_FILE.read_text(encoding="utf-8"):
-            unset_key(str(ENV_FILE), VARIABLE)
-        os.environ.pop(VARIABLE, None)
+    accounts.save_secret(VARIABLE, " ".join(wanted))
 
 
 def connect(link: str, db_path=None) -> Dict[str, Any]:
     """Tries the link first, and remembers it only if it works."""
     link = check_link(link)
     _read(link)
-    with _syncing:
+    with _syncing[accounts.current()]:
         _remember(list(dict.fromkeys(links() + [link])))
     return sync(db_path)
 
 
 def remove(calendar_id: str, db_path=None) -> Dict[str, Any]:
     """Forgets one calendar and its events. The others stay."""
-    with _syncing:
+    with _syncing[accounts.current()]:
         _remember([link for link in links() if _id(link) != calendar_id])
         with get_db(db_path) as conn:
             conn.execute("DELETE FROM one_time_commitments WHERE source = 'calendar' AND origin = ?;", (calendar_id,))
@@ -93,23 +87,37 @@ def remove(calendar_id: str, db_path=None) -> Dict[str, Any]:
 
 def disconnect(db_path=None) -> None:
     """Forgets every link, the events that came from them, and what was chosen for those events."""
-    with _syncing:
-        if links() or ENV_FILE.exists():
-            _remember([])
+    with _syncing[accounts.current()]:
+        _remember([])
         with get_db(db_path) as conn:
             conn.execute("DELETE FROM one_time_commitments WHERE source = 'calendar';")
             conn.execute("DELETE FROM calendars;")
             conn.execute("DELETE FROM calendar_choices;")
 
 
+def _check_host(link: str) -> None:
+    """On the website, a link may only lead to the public internet, never into the server's own network."""
+    if not accounts.is_website():
+        return
+    parts = urlsplit(link)
+    try:
+        found = {info[4][0] for info in socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)}
+    except (OSError, UnicodeError):
+        raise ValueError("The calendar could not be reached. Check the link.") from None
+    if parts.port not in (None, 443) or not found or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in found):
+        raise ValueError("That link does not lead to a public calendar site.")
+
+
 class _HttpsOnly(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if not newurl.startswith("https://"):
             raise ValueError("The calendar link leads to an unprotected page, so RAMS did not open it.")
+        _check_host(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _fetch(link: str) -> bytes:
+    _check_host(link)
     with build_opener(_HttpsOnly).open(Request(link, headers={"User-Agent": "RAMS-Calendar/1.0"}), timeout=20) as response:
         return response.read(MAX_BYTES + 1)
 
@@ -232,7 +240,7 @@ def _name(text: str) -> str:
 
 def sync(db_path=None) -> Dict[str, Any]:
     """Makes RAMS match the calendars. One that cannot be read keeps the events it had, and does not hold up the others."""
-    with _syncing:
+    with _syncing[accounts.current()]:
         first = today_local()
         read: Dict[str, Tuple[str, Set[Event], int]] = {}
         failed: Dict[str, str] = {}
@@ -310,14 +318,21 @@ def choose(name: str, treat_as: str, db_path=None) -> Dict[str, Any]:
     return {**matches[0], "treat_as": treat_as}
 
 
-def _loop() -> None:
-    while True:
-        if links():
+def _sync_everyone() -> None:
+    for student in accounts.everyone():
+        with accounts.acting_as(student):
             try:
-                for problem in sync()["errors"]:
-                    logger.warning("Calendar sync: %s", problem)
+                if links():
+                    init_db()  # the student may not have been here since the last update
+                    for problem in sync()["errors"]:
+                        logger.warning("Calendar sync: %s", problem)
             except Exception as exc:  # the type only: a message could contain the link
                 logger.error("Calendar sync failed (%s)", type(exc).__name__)
+
+
+def _loop() -> None:
+    while True:
+        _sync_everyone()
         time.sleep(EVERY_MINUTES * 60)
 
 

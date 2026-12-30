@@ -8,7 +8,12 @@ rams/ui/               one file per page; shows data and calls services
 rams/ai/               chat, prompts, tools, memory extraction
 rams/services/         all rules and storage; knows nothing about the UI or the AI
 rams/db.py, schema.sql connections, tables, upgrades
+rams/accounts.py       whose data is open, and their private keys and links
+start.py, website/     starting on your own computer, and as a website
 ```
+
+RAMS runs for one student on their own computer, or as a website for many. `accounts.py` hides the difference, so nothing else
+should read a key from the environment, open a database by path, or start a thread without `accounts.acting_as`. See [WEBSITE.md](WEBSITE.md).
 
 Calls go downwards only. A rule that matters (a time clash, a deadline, a score) belongs in `services`,
 where the UI and the chat both get it and tests can reach it.
@@ -75,5 +80,5 @@ the file on disk and adds what is missing. It never drops or renames, so do that
 ## Tests
 
 `tests/testing_env.py` must be the first import in a test file; it points RAMS at a temporary database.
-`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync and `test_assist.py` import,
+`test_ui.py` opens every page empty and with `demo_data.py`. `test_feeds.py` covers hackathon search, `test_internships.py` internships, `test_drafts.py` drafts, `test_calendar_sync.py` calendar sync, `test_accounts.py` keeping students apart and `test_assist.py` import,
 reminders and pace. `test_mvp.py` and `test_hardening.py` hold regression tests. GitHub runs everything on each push.

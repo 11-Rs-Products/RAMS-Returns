@@ -10,8 +10,10 @@ from demo_data import fill
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import ButtonGroup
 
+from rams import accounts
 from rams.ai.runtime import execute_model_tool, list_pending_actions
 from rams.db import get_db, init_db
+from rams.services.settings import save_settings
 from rams.services import calendar_sync, drafts, memory, opportunities, pipeline, planning, tasks
 from rams.services.conversations import load_all_conversations
 from rams.services.profile import get_profile
@@ -145,9 +147,22 @@ class PageTests(unittest.TestCase):
         self.assertEqual(drafts.list_drafts()[0]["body"], "I know Python.")
         self.assertIsNotNone(page.button(key=f"dd_{saved['id']}"))
 
+    def test_save_and_remove_a_key_in_settings(self):
+        with patch.dict("os.environ", {"GEMINI_API_KEY": ""}), patch.object(accounts, "ENV_FILE", Path(self.folder.name) / ".env"):
+            save_settings({"provider": "gemini"})
+            page = self.open("settings")
+            next(t for t in page.text_input if t.label == "API key").input("two words")
+            page = self.button(page, "Save key").click().run()
+            self.assertIn("without spaces", " ".join(e.value for e in page.error))
+            next(t for t in page.text_input if t.label == "API key").input("my-key")
+            page = self.check(self.button(page, "Save key").click().run())
+            self.assertEqual(accounts.get_secret("GEMINI_API_KEY"), "my-key")
+            self.assertEqual([t.value for t in page.text_input if t.label == "API key"], [""])
+            self.assertTrue(self.button(page, "Remove key"))
+
     def test_connect_calendar_from_settings(self):
         text = f"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Exam\r\nDTSTART:{today_local() + timedelta(days=1):%Y%m%d}T100000\r\nDURATION:PT2H\r\nEND:VEVENT\r\nEND:VCALENDAR"
-        with patch.dict("os.environ", {"CALENDAR_ICS_URL": ""}), patch.object(calendar_sync, "ENV_FILE", Path(self.folder.name) / ".env"), \
+        with patch.dict("os.environ", {"CALENDAR_ICS_URL": ""}), patch.object(accounts, "ENV_FILE", Path(self.folder.name) / ".env"), \
                 patch.object(calendar_sync, "_fetch", return_value=text.encode()):
             page = self.open("settings")
             next(t for t in page.text_input if t.label == "Private calendar link").input("https://example.com/a.ics")

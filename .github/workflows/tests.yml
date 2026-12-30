@@ -20,3 +20,17 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest
+
+  website:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f website/Dockerfile -t rams .
+      - name: It refuses to start without its settings
+        run: "! docker run --rm rams"
+      - name: It starts and answers with them
+        run: |
+          docker run -d --name rams -p 8501:8501 -e RAMS_URL=http://localhost:8501 -e RAMS_SECRET=$(openssl rand -hex 32) \
+            -e SIGN_IN_CLIENT_ID=test -e SIGN_IN_CLIENT_SECRET=test rams
+          for i in $(seq 30); do curl -sf http://localhost:8501/_stcore/health && exit 0; sleep 1; done
+          docker logs rams; exit 1

@@ -7,6 +7,8 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from rams import accounts
+
 logger = logging.getLogger(__name__)
 DAY_MINUTES = 24 * 60
 
@@ -23,13 +25,13 @@ def _system_timezone() -> tzinfo:
 
 
 def get_configured_timezone() -> tzinfo:
-    """RAMS_TIMEZONE if set and valid, otherwise the computer's own time zone."""
-    name = os.getenv("RAMS_TIMEZONE", "").strip()
+    """The student's zone: from their browser on the website, else RAMS_TIMEZONE, else this computer's."""
+    name = accounts.timezone_name()
     if name:
         try:
             return ZoneInfo(name)
         except (ZoneInfoNotFoundError, ValueError):
-            logger.warning("RAMS_TIMEZONE '%s' is not a valid time zone; using the system zone.", name)
+            logger.warning("'%s' is not a valid time zone; using the system zone.", name)
     return _system_timezone()
 
 

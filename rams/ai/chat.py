@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+from rams import accounts
 from rams.ai.runtime import ACTIVE_AI, MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, model_tools
 
 load_dotenv()
@@ -39,10 +40,10 @@ def get_gemini_client(api_key: Optional[str] = None) -> genai.Client:
     Creates and returns a Gemini client instance.
     Falls back to GEMINI_API_KEY environment variable.
     """
-    resolved_key = api_key or os.getenv("GEMINI_API_KEY")
+    resolved_key = api_key or accounts.get_secret("GEMINI_API_KEY")
     if not resolved_key:
         raise ValueError(
-            "GEMINI_API_KEY is not set. Add it to your .env file or enter it in Settings."
+            "There is no Gemini API key yet. Add one in Settings."
         )
     return genai.Client(api_key=resolved_key)
 
@@ -88,13 +89,13 @@ def stream_chat_response(
         Chunks of generated text.
     """
     active_provider = (provider or DEFAULT_PROVIDER).strip().lower()
-    ACTIVE_AI.set((active_provider, model, api_key or os.getenv("NVIDIA_API_KEY" if active_provider == "nvidia" else "GEMINI_API_KEY", "")))
+    ACTIVE_AI.set((active_provider, model, api_key or accounts.get_secret("NVIDIA_API_KEY" if active_provider == "nvidia" else "GEMINI_API_KEY")))
     if active_provider == "nvidia":
         from rams.ai.nvidia import stream_nvidia_chat_response
         yield from stream_nvidia_chat_response(
             messages=messages,
             model=model,
-            api_key=api_key or os.getenv("NVIDIA_API_KEY"),
+            api_key=api_key or accounts.get_secret("NVIDIA_API_KEY"),
             system_instruction=system_instruction,
             enable_tools=enable_tools,
         )

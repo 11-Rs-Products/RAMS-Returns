@@ -1,4 +1,4 @@
-"""Saved app preferences. API keys are never stored here; they stay in .env."""
+"""Saved app preferences. API keys are never stored here; see accounts.py."""
 from __future__ import annotations
 
 import json

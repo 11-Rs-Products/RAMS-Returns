@@ -9,6 +9,8 @@ headingFontWeights = [700, 600, 600, 600, 600, 600]
 address = "localhost"
 # Megabytes. Enough for a photo or a syllabus.
 maxUploadSize = 15
+# Do not ask for an email address in the terminal on the first start.
+showEmailPrompt = false
 
 [browser]
 gatherUsageStats = false

@@ -55,7 +55,7 @@ def _start() -> None:
                                   help="A photo of your timetable, a syllabus PDF, or a calendar file from Google Calendar, Moodle or Canvas.")
         text = st.text_area("Or paste text", height=160, placeholder="Mon & Wed 9:00-10:30 Physics\nAssignment 2 due 14 January")
         go = st.form_submit_button("Read it", type="primary", icon=":material/document_scanner:")
-    st.caption("Calendar files are read on this computer. Anything else is sent to Google Gemini, or to NVIDIA if you have no Gemini key. Nothing is saved until you approve it.")
+    st.caption("Calendar files are read by RAMS itself. Anything else is sent to Google Gemini, or to NVIDIA if you have no Gemini key. Nothing is saved until you approve it.")
     if go:
         if upload or text.strip():
             _read(upload, text)

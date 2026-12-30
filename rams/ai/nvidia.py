@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from rams import accounts
 from rams.ai.runtime import MAX_TOOL_ROUNDS, describe_turn, execute_model_tool, openai_tool_definitions
 
 DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -19,7 +20,7 @@ DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-nano-30b-a3b"
 
 
 def nvidia_config(api_key: Optional[str] = None, base_url: Optional[str] = None, model: Optional[str] = None) -> Dict[str, str]:
-    key = api_key or os.getenv("NVIDIA_API_KEY", "")
+    key = api_key or accounts.get_secret("NVIDIA_API_KEY")
     endpoint = (base_url or os.getenv("NVIDIA_BASE_URL", DEFAULT_NVIDIA_BASE_URL)).strip().rstrip("/")
     target_model = model or os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL)
     if not key:

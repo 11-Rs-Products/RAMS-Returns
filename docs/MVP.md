@@ -23,11 +23,11 @@
 | Your data | Edit everything RAMS knows, export it all, erase it all |
 
 ## Out of scope for now
-Voice, automatic email or WhatsApp sending, writing to an online calendar, team logins and scholarships.
+Voice, automatic email or WhatsApp sending, writing to an online calendar, linked team accounts and scholarships.
 
 ## Decisions (change these if you disagree)
 - **Platform:** local-first Streamlit app with SQLite, for one student.
-- **Teams:** one student enters teammates' availability. Shared accounts come later.
+- **Teams:** one student enters teammates' availability. Linking teammates' own accounts comes later.
 - **Scheduling objective:** leave the least priority-weighted work undone; on a tie, earliest deadline first.
 - **Time zone:** `RAMS_TIMEZONE`, otherwise the computer's own time zone.
 - **Hackathon effort:** 20 hours unless the student changes it, always labelled an assumption.
@@ -44,5 +44,7 @@ Voice, automatic email or WhatsApp sending, writing to an online calendar, team 
 
 ## After the MVP
 Done: timetable and syllabus import, reminders, learned time estimates, internships, application and email drafts, calendar reading.
+
+RAMS runs on a student's own computer or as a [website](WEBSITE.md) with sign-in. Before a public launch the website needs hosting, a privacy policy and a trial with real students.
 
 Next: voice. Writing study sessions into Google Calendar needs a Google sign-in key. Scholarships need a source: Unstop lists almost none.

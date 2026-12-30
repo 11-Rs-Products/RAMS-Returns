@@ -7,6 +7,7 @@ import uuid
 
 import streamlit as st
 
+from rams import accounts
 from rams.ai.chat import stream_chat_response
 from rams.ai.context import build_enriched_system_prompt, build_history_context
 from rams.ai.memory_extractor import extract_and_save_memories
@@ -54,10 +55,11 @@ def _sidebar() -> None:
             confirm("Delete this chat? Tasks and plans made in it stay.", lambda: _forget(chosen) and None, "Chat deleted.")
 
 
-def _learn(recent, message_id: int, provider: str, model: str, key: str, learned: list) -> None:
+def _learn(student: str, recent, message_id: int, provider: str, model: str, key: str, learned: list) -> None:
     """Notes lasting facts after the reply. Runs in the background, so it must not touch Streamlit."""
     try:
-        saved = extract_and_save_memories(recent, source_message_id=message_id, api_key=key, model=model, provider=provider)
+        with accounts.acting_as(student):
+            saved = extract_and_save_memories(recent, source_message_id=message_id, api_key=key, model=model, provider=provider)
         learned.extend(m["key"].replace("_", " ") for m in saved or [])
     except Exception as exc:
         logger.warning("Could not extract memories: %s", exc)
@@ -89,7 +91,7 @@ def _reply(prompt: str, settings, key: str) -> None:
     save_message(conversation, "assistant", answer)
     if settings["learn_memories"]:
         threading.Thread(target=_learn, daemon=True, args=(
-            messages[-4:], message_id, settings["provider"], model_for(settings), key, st.session_state["learned"])).start()
+            accounts.current(), messages[-4:], message_id, settings["provider"], model_for(settings), key, st.session_state["learned"])).start()
     st.rerun()  # shows the chat in the sidebar, and Confirm buttons for anything it asked to do
 
 

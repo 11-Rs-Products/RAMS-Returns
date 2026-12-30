@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 import testing_env  # noqa: F401
 from test_assist import calendar
 
+from rams import accounts
 from rams.ai.runtime import execute_model_tool
 from rams.db import init_db
 from rams.services import availability, calendar_sync, planning, tasks
@@ -86,7 +87,7 @@ class SyncTests(unittest.TestCase):
         self.env = Path(folder.name) / ".env"
         self.env.write_text("GEMINI_API_KEY=keep-me\n")
         self.day = today_local() + timedelta(days=1)
-        for change in (patch("rams.db.DEFAULT_DB_PATH", Path(folder.name) / "c.db"), patch.object(calendar_sync, "ENV_FILE", self.env),
+        for change in (patch("rams.db.DEFAULT_DB_PATH", Path(folder.name) / "c.db"), patch.object(accounts, "ENV_FILE", self.env),
                        patch.dict(os.environ, {"CALENDAR_ICS_URL": ""}), patch.object(calendar_sync, "_fetch", side_effect=self.fetch)):
             change.start()
             self.addCleanup(change.stop)

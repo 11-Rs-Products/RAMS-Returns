@@ -9,19 +9,22 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Generator, Optional
 
-from dotenv import load_dotenv
+from rams import accounts  # loads .env
 
-load_dotenv()
 logger = logging.getLogger(__name__)
 
-BASE_DIR = Path(__file__).resolve().parent.parent  # the project folder
-DEFAULT_DB_PATH = BASE_DIR / os.getenv("DATABASE_PATH", "rams_returns.db")
+DEFAULT_DB_PATH = accounts.BASE_DIR / os.getenv("DATABASE_PATH", "rams_returns.db")
 DEFAULT_SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+
+def database() -> Path:
+    """The signed-in student's own database on the website, otherwise the one on this computer."""
+    return accounts.folder() / "rams.db" if accounts.is_website() else Path(DEFAULT_DB_PATH)
 
 
 def get_connection(db_path: Optional[os.PathLike] = None) -> sqlite3.Connection:
     """A connection with name-based rows and foreign keys enforced."""
-    conn = sqlite3.connect(str(db_path or DEFAULT_DB_PATH), timeout=10)
+    conn = sqlite3.connect(str(db_path or database()), timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
@@ -80,4 +83,4 @@ def init_db(schema_path: Optional[os.PathLike] = None, db_path: Optional[os.Path
             _add_missing_columns(conn, schema)
         conn.executescript(f"BEGIN;\n{schema}\nCOMMIT;")  # one transaction: faster, and never half-created
         conn.execute(f"PRAGMA user_version = {version};")
-    logger.debug("Database ready at %s", db_path or DEFAULT_DB_PATH)
+    logger.debug("Database ready")

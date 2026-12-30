@@ -6,6 +6,7 @@ import tempfile
 
 _folder = tempfile.mkdtemp(prefix="rams-tests-")
 atexit.register(shutil.rmtree, _folder, True)
+os.environ["RAMS_MODE"] = ""
 os.environ["RAMS_REMINDERS"] = "off"
 os.environ["RAMS_CALENDAR_SYNC"] = "off"
 os.environ["CALENDAR_ICS_URL"] = ""  # set, so .env cannot supply the real one
@@ -17,6 +18,6 @@ init_db()
 
 from pathlib import Path
 
-from rams.services import calendar_sync
+from rams import accounts
 
-calendar_sync.ENV_FILE = Path(_folder) / ".env"  # never the real file
+accounts.ENV_FILE = Path(_folder) / ".env"  # never the real file

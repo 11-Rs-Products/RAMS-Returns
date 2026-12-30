@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 
 import streamlit as st
 
+from rams import accounts
 from rams.ai.chat import DEFAULT_MODEL, RECOMMENDED_MODELS, list_available_models
 from rams.ai.nvidia import DEFAULT_NVIDIA_MODEL
 from rams.ai.runtime import list_action_log
@@ -15,12 +16,12 @@ from rams.services.settings import get_settings, save_settings
 from rams.timeutil import get_configured_timezone, today_local
 from rams.ui.common import confirm, escape, header, nice_day, notify, page_link
 
+KEY_PAGES = {"gemini": "https://aistudio.google.com/apikey", "nvidia": "https://build.nvidia.com/settings/api-keys"}
 PROVIDERS = {"gemini": ("Google Gemini", "GEMINI_API_KEY"), "nvidia": ("NVIDIA Nemotron", "NVIDIA_API_KEY")}
 
 
 def api_key(provider: str) -> str:
-    """A key typed this session, else the one in .env. Typed keys are never saved."""
-    return st.session_state.get("typed_keys", {}).get(provider) or os.getenv(PROVIDERS[provider][1], "")
+    return accounts.get_secret(PROVIDERS[provider][1])
 
 
 def model_for(settings) -> str:
@@ -37,17 +38,7 @@ def _ai() -> None:
         save_settings({"provider": provider, "model": ""})
         st.rerun()
 
-    variable = PROVIDERS[provider][1]
-    if api_key(provider):
-        st.markdown(":green[:material/check_circle:] API key found")
-    else:
-        st.warning(f"Chat needs an API key. Add `{variable}` to your `.env` file, or enter one below for this session.", icon=":material/key:")
-    with st.expander("Use a different key for this session"):
-        with st.form("typed_key", border=False, clear_on_submit=True):
-            typed = st.text_input("API key", type="password", help="Kept in memory until you close RAMS, and never saved.")
-            if st.form_submit_button("Use this key") and typed.strip():
-                st.session_state.setdefault("typed_keys", {})[provider] = typed.strip()
-                notify("Key set for this session.")
+    _key(provider)
 
     current = model_for(settings)
     options = [os.getenv("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL)] if provider == "nvidia" else st.session_state.get("gemini_models", RECOMMENDED_MODELS)
@@ -74,14 +65,50 @@ def _ai() -> None:
             st.rerun()
 
 
+def _key(provider: str) -> None:
+    name, variable = PROVIDERS[provider]
+    has_key = bool(api_key(provider))
+    if has_key:
+        st.markdown(":green[:material/check_circle:] API key found")
+    else:
+        st.info(f"Chat needs your own {name} key. Everything else in RAMS works without one. [Get a key]({KEY_PAGES[provider]}), then paste it here.", icon=":material/key:")
+    with st.expander("Change or remove the key") if has_key else st.container():
+        with st.form("api_key", border=False):
+            typed = st.text_input("API key", type="password", key=f"key_{provider}_{has_key}",
+                                  help="Kept encrypted in your private storage, and used only when you ask the AI for something." if accounts.is_website()
+                                  else "Kept in the .env file on this computer, and never in the database or an export.")
+            if st.form_submit_button("Save key", type="secondary" if has_key else "primary") and typed.strip():
+                if len(typed.split()) != 1:
+                    st.error("That is not a key. Paste only the key, without spaces.")
+                else:
+                    accounts.save_secret(variable, typed.strip())
+                    st.session_state.pop(f"key_{provider}_{has_key}", None)
+                    notify("Key saved.")
+        if has_key and st.button("Remove key", type="tertiary"):
+            confirm(f"Remove your {name} key from RAMS? Chat stops until you add one.", lambda: accounts.save_secret(variable, ""), "Key removed.", "Remove")
+
+
 def _data() -> None:
-    st.write("Everything is stored in one file on this computer. When you chat, your message and the context above it go to your AI provider.")
+    where = ("Everything is kept in your own private storage on the RAMS website, apart from other students'. The people who run the website could open it, so don't put passwords in RAMS."
+             if accounts.is_website() else "Everything is stored in one file on this computer.")
+    st.write(f"{where} When you chat, your message and the context above it go to your AI provider.")
     st.download_button("Export everything", export_json(), file_name=f"rams-export-{today_local()}.json", mime="application/json",
                        icon=":material/download:")
-    st.caption(f"Times use the {get_configured_timezone()} time zone. Change it with `RAMS_TIMEZONE` in `.env`.")
+    st.caption(f"Times use the {get_configured_timezone()} time zone" + (", from your browser." if accounts.is_website() else ". Change it with `RAMS_TIMEZONE` in `.env`."))
     st.subheader("Erase")
     if st.button("Erase all my data", icon=":material/delete_forever:"):
         _erase()
+    if accounts.is_website() and st.button("Delete my account", icon=":material/person_remove:"):
+        _delete_account()
+
+
+@st.dialog("Delete your account?")
+def _delete_account() -> None:
+    st.write("This permanently deletes everything RAMS keeps about you on this website, including your saved keys and calendar links, and signs you out. It cannot be undone, so export first if you might want your data.")
+    if st.text_input("Type DELETE to confirm") == "DELETE" and st.button("Delete my account", type="primary", key="really_delete"):
+        calendar_sync.disconnect()  # waits for a sync that is running
+        accounts.delete_account()
+        st.logout()
 
 
 @st.dialog("Erase everything?")
@@ -134,7 +161,7 @@ def _calendar() -> None:
         with st.form("calendar_link", border=False, clear_on_submit=False):
             # The key changes once a link is accepted, so the box does not keep holding it.
             link = st.text_input("Private calendar link", type="password", placeholder="https://calendar.google.com/calendar/ical/…/basic.ics", key=f"calendar_link_{len(calendars)}",
-                                 help="Anyone with this link can read your calendar, so don't share it. It is kept in the .env file on this computer, next to your API keys.")
+                                 help="Anyone with this link can read your calendar, so don't share it. It is kept with your API keys, never in the database or an export.")
             if st.form_submit_button("Connect", type="primary"):
                 _sync(lambda: calendar_sync.connect(link))
     st.caption("When you chat, RAMS may send your next few events to your AI provider, as it does with your schedule. You can turn that off under AI.")
@@ -184,7 +211,7 @@ def _sync(action) -> None:
         with st.spinner("Reading your calendar"):
             result = action()
     except (ValueError, OSError) as exc:
-        st.error(str(exc) if isinstance(exc, ValueError) else "RAMS could not save the link in its .env file.")
+        st.error(str(exc) if isinstance(exc, ValueError) else "RAMS could not save the link.")
         return
     if result["errors"]:
         st.rerun()  # the calendar's own row says what went wrong
@@ -215,14 +242,9 @@ def _reminders() -> None:
 
 def render() -> None:
     header("Settings")
-    ai, calendar, alerts, data, activity = st.tabs(["AI", "Calendar", "Reminders", "Your data", "Activity"])
-    with ai:
-        _ai()
-    with calendar:
-        _calendar()
-    with alerts:
-        _reminders()
-    with data:
-        _data()
-    with activity:
-        _activity()
+    sections = {"AI": _ai, "Calendar": _calendar, "Reminders": _reminders, "Your data": _data, "Activity": _activity}
+    if accounts.is_website():
+        del sections["Reminders"]  # these are notifications from the student's own computer
+    for tab, show in zip(st.tabs(list(sections)), sections.values()):
+        with tab:
+            show()
